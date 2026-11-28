@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../core/theme/app_colors.dart';
 import 'app_preloader.dart';
 
 class AppLoadingScreen extends StatelessWidget {
@@ -8,8 +9,9 @@ class AppLoadingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF110D0C),
+      backgroundColor: colors.background,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -20,7 +22,7 @@ class AppLoadingScreen extends StatelessWidget {
               Text(
                 message!,
                 style: GoogleFonts.plusJakartaSans(
-                  color: const Color(0xFFABA093),
+                  color: colors.textMuted,
                   fontSize: 13,
                 ),
               ),

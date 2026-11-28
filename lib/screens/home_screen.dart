@@ -365,17 +365,15 @@ class HomeScreen extends ConsumerWidget {
     final card3 = _buildKpiCardCgpaForecaster(ref, colors, profile);
 
     if (isTablet) {
-      return IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: card1),
-            const SizedBox(width: 20),
-            Expanded(child: card2),
-            const SizedBox(width: 20),
-            Expanded(child: card3),
-          ],
-        ),
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: SizedBox(height: 174, child: card1)),
+          const SizedBox(width: 20),
+          Expanded(child: SizedBox(height: 174, child: card2)),
+          const SizedBox(width: 20),
+          Expanded(child: SizedBox(height: 174, child: card3)),
+        ],
       );
     } else {
       return Column(

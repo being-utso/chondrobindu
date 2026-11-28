@@ -875,17 +875,15 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
         final card3 = _buildKpiCard1AcademicStanding(colors, userProfile);
 
         if (isDesktop) {
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: card1),
-                const SizedBox(width: 16),
-                Expanded(child: card2),
-                const SizedBox(width: 16),
-                Expanded(child: card3),
-              ],
-            ),
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: SizedBox(height: 174, child: card1)),
+              const SizedBox(width: 16),
+              Expanded(child: SizedBox(height: 174, child: card2)),
+              const SizedBox(width: 16),
+              Expanded(child: SizedBox(height: 174, child: card3)),
+            ],
           );
         } else {
           return Column(

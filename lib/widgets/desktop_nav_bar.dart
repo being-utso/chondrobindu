@@ -44,6 +44,32 @@ class DesktopNavBar extends ConsumerStatefulWidget implements PreferredSizeWidge
 
 class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
   NavigatorState? _rootNavigator;
+  bool _isSearchDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    super.dispose();
+  }
+
+  bool _handleGlobalKey(KeyEvent event) {
+    if (!mounted) return false;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyK &&
+        (HardwareKeyboard.instance.isMetaPressed || HardwareKeyboard.instance.isControlPressed)) {
+      if (!_isSearchDialogOpen) {
+        _showGlobalSearchPalette(context, ref);
+      }
+      return true;
+    }
+    return false;
+  }
 
   @override
   void didChangeDependencies() {
@@ -65,6 +91,8 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
   }
 
   void _showGlobalSearchPalette(BuildContext context, WidgetRef ref) {
+    if (_isSearchDialogOpen) return;
+    _isSearchDialogOpen = true;
     SafeHaptics.selectionClick();
     showDialog(
       context: context,
@@ -72,7 +100,9 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
       builder: (dialogCtx) => _GlobalSearchDialog(
         onDestinationSelected: widget.onDestinationSelected,
       ),
-    );
+    ).whenComplete(() {
+      _isSearchDialogOpen = false;
+    });
   }
 
   @override
@@ -272,13 +302,53 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
     bool isDark,
     bool isCompactDesktop,
   ) {
-    final assessments = ref.watch(upcomingAssessmentsStreamProvider).value ?? [];
+    final upcomingAssessments = ref.watch(upcomingAssessmentsStreamProvider).value ?? [];
+    final allAssessments = ref.watch(allAssessmentsStreamProvider).value ?? upcomingAssessments;
+    final routineSlots = ref.watch(weeklyRoutineStreamProvider).value ?? [];
     final now = DateTime.now();
-    final in3Days = now.add(const Duration(days: 3));
-    final upcomingAlerts = assessments.where((a) {
-      if (a.date == null) return false;
-      return a.date!.isAfter(now.subtract(const Duration(hours: 12))) && a.date!.isBefore(in3Days);
-    }).toList();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final in7Days = todayStart.add(const Duration(days: 7, hours: 23, minutes: 59));
+
+    final List<_NavAlertItem> alerts = [];
+
+    // 1. Overdue & Upcoming Assessments within 7 days (track-aware)
+    for (final a in allAssessments) {
+      if (a.date == null) continue;
+      final isPending = a.status.toLowerCase() == 'pending';
+      final isOverdue = isPending && a.date!.isBefore(todayStart);
+      final isUpcoming7d = !a.date!.isBefore(todayStart) && a.date!.isBefore(in7Days);
+      if (!isOverdue && !isUpcoming7d) continue;
+
+      final days = DateTime(a.date!.year, a.date!.month, a.date!.day).difference(todayStart).inDays;
+      final badge = isOverdue
+          ? 'OVERDUE'
+          : (days <= 0 ? 'TODAY' : '${days}D');
+      final dueLabel = isOverdue
+          ? 'Overdue assessment'
+          : (days <= 0 ? 'Due Today' : (days == 1 ? 'Due Tomorrow' : 'Due in $days days'));
+
+      alerts.add(_NavAlertItem(
+        badge: badge,
+        title: a.courseCode.isNotEmpty ? '${a.courseCode} • ${a.name}' : a.name,
+        subtitle: dueLabel,
+        isUrgent: isOverdue || days <= 1,
+        targetTabIndex: 3,
+      ));
+    }
+
+    // 2. Today's Planner / Routine Classes (University track)
+    if (profile.isUniversityStudent) {
+      final todaySlots = routineSlots.where((s) => s.dayOfWeek == now.weekday).toList();
+      for (final slot in todaySlots.take(3)) {
+        alerts.add(_NavAlertItem(
+          badge: slot.startTime,
+          title: slot.courseCode.isNotEmpty ? '${slot.courseCode} • ${slot.courseTitle}' : slot.courseTitle,
+          subtitle: slot.room.isNotEmpty ? 'Today • ${slot.room}' : 'Scheduled today',
+          isUrgent: false,
+          targetTabIndex: 3,
+        ));
+      }
+    }
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -351,7 +421,7 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
         SizedBox(width: isCompactDesktop ? 6.0 : 10.0),
 
         // 3. Notification Bell with Badge
-        _buildNotificationBell(context, ref, upcomingAlerts, now, colors, isDark),
+        _buildNotificationBell(context, ref, alerts, colors, isDark),
 
         SizedBox(width: isCompactDesktop ? 6.0 : 10.0),
 
@@ -442,8 +512,7 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
   Widget _buildNotificationBell(
     BuildContext context,
     WidgetRef ref,
-    List<Assessment> upcomingAlerts,
-    DateTime now,
+    List<_NavAlertItem> alerts,
     ChondrobinduThemeColors colors,
     bool isDark,
   ) {
@@ -457,7 +526,7 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
         side: BorderSide(color: colors.surfaceBorder, width: 1),
       ),
       itemBuilder: (menuCtx) {
-        if (upcomingAlerts.isEmpty) {
+        if (alerts.isEmpty) {
           return [
             PopupMenuItem<void>(
               enabled: false,
@@ -467,15 +536,24 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.check_circle_outline_rounded, color: colors.success, size: 36),
+                    Icon(Icons.check_circle_outline_rounded, color: colors.success, size: 34),
                     const SizedBox(height: 10),
                     Text(
-                      'All caught up! No upcoming exam or routine alerts.',
+                      "You're all caught up",
                       textAlign: TextAlign.center,
                       style: GoogleFonts.plusJakartaSans(
                         color: colors.textPrimary,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'No upcoming exams or pending alerts in the next 7 days.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textMuted,
+                        fontSize: 11.5,
                       ),
                     ),
                   ],
@@ -490,7 +568,7 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4.0),
               child: Text(
-                'UPCOMING ALERTS (${upcomingAlerts.length})',
+                'ACADEMIC ALERTS (${alerts.length})',
                 style: GoogleFonts.jetBrainsMono(
                   color: colors.secondary,
                   fontSize: 11,
@@ -501,29 +579,31 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
             ),
           ),
           const PopupMenuDivider(height: 1),
-          ...upcomingAlerts.take(5).map((a) {
-            final days = a.date!.difference(now).inDays;
-            final dueStr = days <= 0
-                ? 'Due Today'
-                : (days == 1 ? 'Due Tomorrow' : 'Due in $days days');
+          ...alerts.take(6).map((item) {
             return PopupMenuItem<void>(
-              onTap: () => _selectTab(3), // Jump to Planner
+              onTap: () => _selectTab(item.targetTabIndex),
               child: SizedBox(
-                width: 280,
+                width: 290,
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
-                        color: colors.recessed,
+                        color: item.isUrgent
+                            ? colors.secondary.withValues(alpha: 0.16)
+                            : colors.recessed,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: colors.surfaceBorder),
+                        border: Border.all(
+                          color: item.isUrgent
+                              ? colors.secondary.withValues(alpha: 0.45)
+                              : colors.surfaceBorder,
+                        ),
                       ),
                       child: Text(
-                        a.courseCode,
+                        item.badge,
                         style: GoogleFonts.jetBrainsMono(
-                          color: colors.primary,
-                          fontSize: 11,
+                          color: item.isUrgent ? colors.secondary : colors.primary,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -535,7 +615,7 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            a.name,
+                            item.title,
                             style: GoogleFonts.plusJakartaSans(
                               color: colors.textPrimary,
                               fontSize: 12.5,
@@ -544,12 +624,13 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            dueStr,
+                            item.subtitle,
                             style: GoogleFonts.plusJakartaSans(
-                              color: colors.secondary,
+                              color: item.isUrgent ? colors.secondary : colors.textMuted,
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
@@ -577,7 +658,7 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
               size: 19,
             ),
           ),
-          if (upcomingAlerts.isNotEmpty)
+          if (alerts.isNotEmpty)
             Positioned(
               top: 5,
               right: 5,
@@ -938,6 +1019,22 @@ class _NavTabPillState extends State<_NavTabPill> {
   }
 }
 
+class _NavAlertItem {
+  final String badge;
+  final String title;
+  final String subtitle;
+  final bool isUrgent;
+  final int targetTabIndex;
+
+  const _NavAlertItem({
+    required this.badge,
+    required this.title,
+    required this.subtitle,
+    required this.isUrgent,
+    required this.targetTabIndex,
+  });
+}
+
 class _MatchedTopic {
   final String title;
   final String parentTitle;
@@ -947,6 +1044,22 @@ class _MatchedTopic {
     required this.title,
     required this.parentTitle,
     this.chapterTitle,
+  });
+}
+
+class _QuickActionItem {
+  final String title;
+  final String subtitle;
+  final String badge;
+  final IconData icon;
+  final VoidCallback onActivate;
+
+  const _QuickActionItem({
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.icon,
+    required this.onActivate,
   });
 }
 
@@ -962,12 +1075,21 @@ class _GlobalSearchDialog extends ConsumerStatefulWidget {
 
 class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _dialogFocusNode = FocusNode();
   String _query = '';
+  int _highlightedIndex = 0;
 
   @override
   void dispose() {
     _controller.dispose();
+    _dialogFocusNode.dispose();
     super.dispose();
+  }
+
+  void _navigateToTab(int tabIndex) {
+    Navigator.pop(context);
+    widget.onDestinationSelected?.call(tabIndex);
+    ref.read(navigationIndexProvider.notifier).state = tabIndex;
   }
 
   Widget _buildSectionHeader(String title, ChondrobinduThemeColors colors) {
@@ -988,12 +1110,70 @@ class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final profile = ref.watch(userProfileProvider);
     final courses = ref.watch(coursesStreamProvider).value ?? [];
     final subjects = ref.watch(activeSyllabusSubjectsStreamProvider).value ?? [];
     final assessments = ref.watch(allAssessmentsStreamProvider).value ??
         ref.watch(upcomingAssessmentsStreamProvider).value ?? [];
     final journalEntries = ref.watch(journalStreamProvider).value ?? [];
     final q = _query.trim().toLowerCase();
+
+    final quickShortcuts = <_QuickActionItem>[
+      _QuickActionItem(
+        title: 'Home Dashboard',
+        subtitle: 'Overview, streak, and active countdowns',
+        badge: 'TAB 1',
+        icon: Icons.home_outlined,
+        onActivate: () => _navigateToTab(0),
+      ),
+      _QuickActionItem(
+        title: profile.isUniversityStudent ? 'Courses & Syllabus' : 'Subjects & Syllabus',
+        subtitle: 'Chapters, topics, and progress tracking',
+        badge: 'TAB 2',
+        icon: Icons.menu_book_rounded,
+        onActivate: () => _navigateToTab(1),
+      ),
+      _QuickActionItem(
+        title: 'Focus Timer Studio',
+        subtitle: 'Deep work clock and ambient soundscapes',
+        badge: 'TAB 3',
+        icon: Icons.timer_outlined,
+        onActivate: () => _navigateToTab(2),
+      ),
+      _QuickActionItem(
+        title: 'Academic Planner & Routine',
+        subtitle: 'Class schedule, exams, and assessments',
+        badge: 'TAB 4',
+        icon: Icons.calendar_month_outlined,
+        onActivate: () => _navigateToTab(3),
+      ),
+      _QuickActionItem(
+        title: 'Study Journal & Brain Dump',
+        subtitle: 'Session logs and personal reflections',
+        badge: 'TAB 5',
+        icon: Icons.edit_note_rounded,
+        onActivate: () => _navigateToTab(4),
+      ),
+      _QuickActionItem(
+        title: 'Insights & Analytics',
+        subtitle: profile.isUniversityStudent
+            ? 'Focus trends, rigor matrix, and CGPA forecaster'
+            : 'Focus trends, subject allocation, and rigor matrix',
+        badge: 'TAB 6',
+        icon: Icons.insights_rounded,
+        onActivate: () => _navigateToTab(5),
+      ),
+      _QuickActionItem(
+        title: 'Profile & Preferences',
+        subtitle: 'Academic track, theme, and cloud sync settings',
+        badge: 'PREFS',
+        icon: Icons.person_outline_rounded,
+        onActivate: () {
+          Navigator.pop(context);
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
+        },
+      ),
+    ];
 
     final matchedCourses = q.isEmpty
         ? <Course>[]
@@ -1007,7 +1187,6 @@ class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
 
     final matchedTopics = <_MatchedTopic>[];
     if (q.isNotEmpty) {
-      // 1. Search topics from courses (university)
       for (final c in courses) {
         final rawData = c.rawData?['syllabusData'] ?? c.rawData?['syllabus'];
         if (rawData is List) {
@@ -1033,7 +1212,6 @@ class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
         }
       }
 
-      // 2. Search topics from subjects (college/admission)
       for (final s in subjects) {
         for (final ch in s.chapters) {
           if (ch.title.toLowerCase().contains(q) && matchedTopics.length < 8) {
@@ -1070,234 +1248,309 @@ class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
             j.content.toLowerCase().contains(q) ||
             (j.reflections?.toLowerCase().contains(q) ?? false)).take(8).toList();
 
+    final List<VoidCallback> flatActions = q.isEmpty
+        ? quickShortcuts.map((s) => s.onActivate).toList()
+        : [
+            ...matchedCourses.map((_) => () => _navigateToTab(1)),
+            ...matchedSubjects.map((_) => () => _navigateToTab(1)),
+            ...matchedTopics.map((_) => () => _navigateToTab(1)),
+            ...matchedAssessments.map((_) => () => _navigateToTab(3)),
+            ...matchedJournal.map((_) => () => _navigateToTab(4)),
+          ];
+
+    final int totalItems = flatActions.length;
+    final int safeHighlighted = totalItems == 0 ? 0 : _highlightedIndex.clamp(0, totalItems - 1);
+
     final bool hasResults = matchedCourses.isNotEmpty ||
         matchedSubjects.isNotEmpty ||
         matchedTopics.isNotEmpty ||
         matchedAssessments.isNotEmpty ||
         matchedJournal.isNotEmpty;
 
-    return Dialog(
-      backgroundColor: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.surfaceBorder, width: 1),
-      ),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 520),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Search Input Row
-              Container(
-                decoration: BoxDecoration(
-                  color: colors.recessed,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.surfaceBorder, width: 1),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    Icon(Icons.search_rounded, color: colors.primary, size: 20),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        autofocus: true,
-                        style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                        decoration: InputDecoration(
-                          hintText: 'Search courses, subjects, topics, assessments, journal...',
-                          hintStyle: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 14),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          fillColor: Colors.transparent,
-                        ),
-                        onChanged: (val) => setState(() => _query = val),
-                      ),
-                    ),
-                    if (_query.isNotEmpty)
-                      IconButton(
-                        icon: Icon(Icons.close_rounded, color: colors.textMuted, size: 18),
-                        onPressed: () {
-                          _controller.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: colors.surfaceBorder),
-                      ),
-                      child: Text(
-                        'ESC',
-                        style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 10),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // Results List
-              Flexible(
-                child: q.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 36.0),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.travel_explore_rounded, color: colors.textMuted.withValues(alpha: 0.5), size: 40),
-                              const SizedBox(height: 10),
-                              Text(
-                                'Type a course (e.g. EEE 2105), topic, assessment, or journal entry...',
-                                style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13),
-                              ),
-                            ],
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () {
+          if (totalItems > 0) {
+            setState(() => _highlightedIndex = (safeHighlighted + 1) % totalItems);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () {
+          if (totalItems > 0) {
+            setState(() => _highlightedIndex = (safeHighlighted - 1 + totalItems) % totalItems);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.enter): () {
+          if (totalItems > 0) {
+            flatActions[safeHighlighted]();
+          }
+        },
+      },
+      child: Dialog(
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.surfaceBorder, width: 1),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 540),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Search Input Row
+                Container(
+                  decoration: BoxDecoration(
+                    color: colors.recessed,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colors.surfaceBorder, width: 1),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Icon(Icons.search_rounded, color: colors.primary, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          autofocus: true,
+                          style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
+                          decoration: InputDecoration(
+                            hintText: 'Search courses, subjects, topics, assessments, journal...',
+                            hintStyle: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 14),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            fillColor: Colors.transparent,
                           ),
+                          onChanged: (val) => setState(() {
+                            _query = val;
+                            _highlightedIndex = 0;
+                          }),
+                          onSubmitted: (_) {
+                            if (totalItems > 0) {
+                              flatActions[safeHighlighted]();
+                            }
+                          },
                         ),
-                      )
-                    : !hasResults
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 36.0),
-                              child: Text(
-                                'No matching results found.',
-                                style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13),
+                      ),
+                      if (_query.isNotEmpty)
+                        IconButton(
+                          icon: Icon(Icons.close_rounded, color: colors.textMuted, size: 18),
+                          onPressed: () {
+                            _controller.clear();
+                            setState(() {
+                              _query = '';
+                              _highlightedIndex = 0;
+                            });
+                          },
+                        ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: colors.surfaceBorder),
+                        ),
+                        child: Text(
+                          'ESC',
+                          style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 10),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Results or Zero-Query Quick Shortcuts
+                Flexible(
+                  child: q.isEmpty
+                      ? ListView(
+                          shrinkWrap: true,
+                          children: [
+                            _buildSectionHeader('QUICK NAVIGATION', colors),
+                            ...List.generate(quickShortcuts.length, (idx) {
+                              final item = quickShortcuts[idx];
+                              final isHighlighted = idx == safeHighlighted;
+                              return ListTile(
+                                dense: true,
+                                tileColor: isHighlighted ? colors.primary.withValues(alpha: 0.1) : null,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                leading: Icon(item.icon, color: colors.primary, size: 19),
+                                title: Text(
+                                  item.title,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: colors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  item.subtitle,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: colors.textMuted,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                                trailing: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: colors.recessed,
+                                    borderRadius: BorderRadius.circular(5),
+                                    border: Border.all(color: colors.surfaceBorder),
+                                  ),
+                                  child: Text(
+                                    item.badge,
+                                    style: GoogleFonts.jetBrainsMono(
+                                      color: colors.textMuted,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                onTap: item.onActivate,
+                              );
+                            }),
+                          ],
+                        )
+                      : !hasResults
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 36.0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.search_off_rounded,
+                                      color: colors.textMuted.withValues(alpha: 0.5),
+                                      size: 36,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'No matching records found',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: colors.textMuted,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: [
+                                if (matchedCourses.isNotEmpty) ...[
+                                  _buildSectionHeader('COURSES', colors),
+                                  ...matchedCourses.map((c) => ListTile(
+                                        dense: true,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        leading: Icon(Icons.school_outlined, color: colors.primary, size: 20),
+                                        title: Text(
+                                          '${c.code} • ${c.title}',
+                                          style: GoogleFonts.plusJakartaSans(
+                                              color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
+                                        ),
+                                        subtitle: Text(
+                                          '${c.credits} Credits • ${c.courseType.displayName}',
+                                          style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
+                                        ),
+                                        onTap: () => _navigateToTab(1),
+                                      )),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedSubjects.isNotEmpty) ...[
+                                  _buildSectionHeader('SUBJECTS', colors),
+                                  ...matchedSubjects.map((s) => ListTile(
+                                        dense: true,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        leading: Icon(Icons.menu_book_rounded, color: colors.secondary, size: 20),
+                                        title: Text(
+                                          s.title,
+                                          style: GoogleFonts.plusJakartaSans(
+                                              color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
+                                        ),
+                                        subtitle: Text(
+                                          '${s.chapters.length} Chapters • Syllabus Subject',
+                                          style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
+                                        ),
+                                        onTap: () => _navigateToTab(1),
+                                      )),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedTopics.isNotEmpty) ...[
+                                  _buildSectionHeader('SYLLABUS TOPICS', colors),
+                                  ...matchedTopics.map((t) => ListTile(
+                                        dense: true,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        leading: Icon(Icons.account_tree_outlined, color: colors.primary, size: 18),
+                                        title: Text(
+                                          t.title,
+                                          style: GoogleFonts.plusJakartaSans(
+                                              color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        subtitle: Text(
+                                          t.chapterTitle != null ? '${t.parentTitle} • ${t.chapterTitle}' : t.parentTitle,
+                                          style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        onTap: () => _navigateToTab(1),
+                                      )),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedAssessments.isNotEmpty) ...[
+                                  _buildSectionHeader('PLANNER & ASSESSMENTS', colors),
+                                  ...matchedAssessments.map((a) => ListTile(
+                                        dense: true,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        leading: Icon(Icons.assignment_outlined, color: colors.success, size: 20),
+                                        title: Text(
+                                          a.courseCode.isNotEmpty ? '${a.courseCode} — ${a.name}' : a.name,
+                                          style: GoogleFonts.plusJakartaSans(
+                                              color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
+                                        ),
+                                        subtitle: Text(
+                                          a.date != null
+                                              ? 'Date: ${a.date!.day}/${a.date!.month}/${a.date!.year} • Total Marks: ${a.totalMarks.toStringAsFixed(0)}'
+                                              : 'Unscheduled • Total Marks: ${a.totalMarks.toStringAsFixed(0)}',
+                                          style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
+                                        ),
+                                        onTap: () => _navigateToTab(3),
+                                      )),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedJournal.isNotEmpty) ...[
+                                  _buildSectionHeader('JOURNAL ENTRIES', colors),
+                                  ...matchedJournal.map((j) => ListTile(
+                                        dense: true,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        leading: Icon(Icons.edit_note_rounded, color: colors.secondary, size: 22),
+                                        title: Text(
+                                          j.title,
+                                          style: GoogleFonts.plusJakartaSans(
+                                              color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
+                                        ),
+                                        subtitle: Text(
+                                          '${j.timestamp.day}/${j.timestamp.month}/${j.timestamp.year} • ${j.durationMinutes}m focus • ${j.topicsCovered ?? j.subjectOrCourseId}',
+                                          style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        onTap: () => _navigateToTab(4),
+                                      )),
+                                ],
+                              ],
                             ),
-                          )
-                        : ListView(
-                            shrinkWrap: true,
-                            children: [
-                              if (matchedCourses.isNotEmpty) ...[
-                                _buildSectionHeader('COURSES', colors),
-                                ...matchedCourses.map((c) => ListTile(
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  leading: Icon(Icons.school_outlined, color: colors.primary, size: 20),
-                                  title: Text(
-                                    '${c.code} • ${c.title}',
-                                    style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    '${c.credits} Credits • ${c.courseType.displayName}',
-                                    style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
-                                  ),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    widget.onDestinationSelected?.call(1);
-                                    ref.read(navigationIndexProvider.notifier).state = 1;
-                                  },
-                                )),
-                                const SizedBox(height: 12),
-                              ],
-                              if (matchedSubjects.isNotEmpty) ...[
-                                _buildSectionHeader('SUBJECTS', colors),
-                                ...matchedSubjects.map((s) => ListTile(
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  leading: Icon(Icons.menu_book_rounded, color: colors.secondary, size: 20),
-                                  title: Text(
-                                    s.title,
-                                    style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    '${s.chapters.length} Chapters • Syllabus Subject',
-                                    style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
-                                  ),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    widget.onDestinationSelected?.call(1);
-                                    ref.read(navigationIndexProvider.notifier).state = 1;
-                                  },
-                                )),
-                                const SizedBox(height: 12),
-                              ],
-                              if (matchedTopics.isNotEmpty) ...[
-                                _buildSectionHeader('SYLLABUS TOPICS', colors),
-                                ...matchedTopics.map((t) => ListTile(
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  leading: Icon(Icons.account_tree_outlined, color: colors.primary, size: 18),
-                                  title: Text(
-                                    t.title,
-                                    style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Text(
-                                    t.chapterTitle != null ? '${t.parentTitle} • ${t.chapterTitle}' : t.parentTitle,
-                                    style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    widget.onDestinationSelected?.call(1);
-                                    ref.read(navigationIndexProvider.notifier).state = 1;
-                                  },
-                                )),
-                                const SizedBox(height: 12),
-                              ],
-                              if (matchedAssessments.isNotEmpty) ...[
-                                _buildSectionHeader('PLANNER & ASSESSMENTS', colors),
-                                ...matchedAssessments.map((a) => ListTile(
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  leading: Icon(Icons.assignment_outlined, color: colors.success, size: 20),
-                                  title: Text(
-                                    a.courseCode.isNotEmpty ? '${a.courseCode} — ${a.name}' : a.name,
-                                    style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    a.date != null
-                                        ? 'Date: ${a.date!.day}/${a.date!.month}/${a.date!.year} • Total Marks: ${a.totalMarks.toStringAsFixed(0)}'
-                                        : 'Unscheduled • Total Marks: ${a.totalMarks.toStringAsFixed(0)}',
-                                    style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
-                                  ),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    widget.onDestinationSelected?.call(3);
-                                    ref.read(navigationIndexProvider.notifier).state = 3;
-                                  },
-                                )),
-                                const SizedBox(height: 12),
-                              ],
-                              if (matchedJournal.isNotEmpty) ...[
-                                _buildSectionHeader('JOURNAL ENTRIES', colors),
-                                ...matchedJournal.map((j) => ListTile(
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  leading: Icon(Icons.edit_note_rounded, color: colors.secondary, size: 22),
-                                  title: Text(
-                                    j.title,
-                                    style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    '${j.timestamp.day}/${j.timestamp.month}/${j.timestamp.year} • ${j.durationMinutes}m focus • ${j.topicsCovered ?? j.subjectOrCourseId}',
-                                    style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 11),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  onTap: () {
-                                    Navigator.pop(context);
-                                    widget.onDestinationSelected?.call(4);
-                                    ref.read(navigationIndexProvider.notifier).state = 4;
-                                  },
-                                )),
-                              ],
-                            ],
-                          ),
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

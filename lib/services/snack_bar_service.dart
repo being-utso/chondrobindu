@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/theme/app_colors.dart';
 
 /// Centralized SnackBar service to ensure consistent floating behavior,
 /// non-sticky 3-second durations, and prevention of stacking/stuck snackbars.
@@ -14,18 +15,22 @@ class SnackBarService {
   static void showFloating(
     BuildContext context, {
     required Widget content,
-    Color backgroundColor = const Color(0xFF241C1A),
+    Color? backgroundColor,
     SnackBarAction? action,
     Duration duration = const Duration(seconds: 3),
   }) {
     hideCurrent(context);
+    final colors = AppColors.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: content,
-        backgroundColor: backgroundColor,
+        backgroundColor: backgroundColor ?? colors.surface,
         behavior: SnackBarBehavior.floating,
         duration: duration,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.surfaceBorder),
+        ),
         action: action,
       ),
     );
@@ -117,18 +122,19 @@ class SnackBarService {
     SnackBarAction? action,
   }) {
     hideCurrent(context);
+    final colors = AppColors.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: const Color(0xFF241C1A),
+        backgroundColor: colors.surface,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 3),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: Color(0xFF4A3830), width: 0.8),
+          side: BorderSide(color: colors.surfaceBorder, width: 1),
         ),
         content: Text(
           message,
-          style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+          style: TextStyle(fontWeight: FontWeight.w600, color: colors.textPrimary),
         ),
         action: action,
       ),

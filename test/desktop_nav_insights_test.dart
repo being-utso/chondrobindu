@@ -117,10 +117,16 @@ void main() {
       await tester.tap(find.text('Search anything...'));
       await tester.pumpAndSettle();
 
-      // Dialog opens
+      // Dialog opens with zero-query Quick Navigation shortcuts
       expect(find.byType(TextField), findsOneWidget);
       expect(find.text('Search courses, subjects, topics, assessments, journal...'), findsOneWidget);
       expect(find.text('ESC'), findsOneWidget);
+      expect(find.text('QUICK NAVIGATION'), findsOneWidget);
+
+      // Empty results state
+      await tester.enterText(find.byType(TextField), 'zzzz_nonexistent_query');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching records found'), findsOneWidget);
     });
 
     testWidgets('tapping notification bell opens dropdown with empty state when no alerts', (tester) async {
@@ -136,6 +142,8 @@ void main() {
           overrides: [
             userProfileProvider.overrideWith((ref) => FakeUserProfileNotifier(UserProfile.defaultProfile)),
             upcomingAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
+            allAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
+            weeklyRoutineStreamProvider.overrideWith((ref) => Stream.value([])),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -159,7 +167,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Popup menu contents
-      expect(find.text('All caught up! No upcoming exam or routine alerts.'), findsOneWidget);
+      expect(find.text("You're all caught up"), findsOneWidget);
     });
 
     testWidgets('tapping profile menu opens dropdown with academic track and sign out', (tester) async {
