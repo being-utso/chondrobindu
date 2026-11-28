@@ -41,6 +41,7 @@ class MockUserProfileNotifier extends StateNotifier<UserProfile> implements User
     bool? isUniversityStudent,
     InstitutionType? institutionType,
     String? universityName,
+    String? degreeLevel,
     String? major,
     String? level,
     String? term,
@@ -72,6 +73,7 @@ class MockUserProfileNotifier extends StateNotifier<UserProfile> implements User
       isUniversityStudent: isUniversityStudent,
       institutionType: institutionType,
       universityName: universityName,
+      degreeLevel: degreeLevel,
       major: major,
       level: level,
       term: term,
@@ -80,6 +82,11 @@ class MockUserProfileNotifier extends StateNotifier<UserProfile> implements User
       clearTermStartDate: clearTermStartDate,
       dailyFocusGoalHours: dailyFocusGoalHours,
     );
+  }
+
+  @override
+  Future<void> saveProfile(UserProfile profile, {String? uid}) async {
+    state = profile;
   }
 
   @override
@@ -484,6 +491,66 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Academic Profile'), findsOneWidget);
       expect(find.text('ACADEMIC PASSPORT'), findsOneWidget);
+      expect(find.text('EEE Undergraduate • BUET (Level 2 - Term 1)'), findsOneWidget);
+    });
+
+    testWidgets('displays track-aware subtitle format and Gmail-style Changes saved toast with UNDO', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const initialProfile = UserProfile(
+        uid: 'user_undo',
+        email: 'undo@buet.ac.bd',
+        displayName: 'Undo Scholar',
+        fullName: 'Undo Scholar',
+        nickname: 'Undo',
+        username: 'undo_scholar',
+        institutionType: InstitutionType.university,
+        isLoaded: true,
+        universityName: 'BUET',
+        department: 'EEE',
+        degreeLevel: 'Undergraduate',
+        level: '1',
+        term: '1',
+        targetGpa: 3.75,
+      );
+
+      final notifier = MockUserProfileNotifier(initialProfile);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            userProfileProvider.overrideWith((ref) => notifier),
+            currentStreakProvider.overrideWith((ref) => 4),
+            totalFocusMinutesProvider.overrideWith((ref) => 600),
+            totalCompletedExamsCountProvider.overrideWith((ref) => 2),
+          ],
+          child: const MaterialApp(
+            home: ProfileScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify exact University subtitle format with hyphen
+      expect(find.text('EEE Undergraduate • BUET (Level 1 - Term 1)'), findsOneWidget);
+
+      // Tap Save Changes in top-right header
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+
+      // Verify Gmail-style "Changes saved" SnackBar with UNDO
+      expect(find.text('Changes saved'), findsOneWidget);
+      expect(find.text('UNDO'), findsOneWidget);
+
+      // Tap UNDO and verify "Changes reverted" confirmation
+      await tester.tap(find.text('UNDO'));
+      await tester.pumpAndSettle();
+      expect(find.text('Changes reverted'), findsOneWidget);
     });
   });
 }

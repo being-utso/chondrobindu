@@ -74,6 +74,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   late final TextEditingController _majorController;
   late final TextEditingController _targetCgpaController;
   DateTime? _termStartDate;
+  String _degreeLevel = 'Undergraduate';
   String _selectedLevel = '1';
   String _selectedTerm = '1';
   double _dailyFocusGoal = 1.0;
@@ -148,6 +149,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       text: profile.targetGpa > 0 ? profile.targetGpa.toStringAsFixed(2) : '3.75',
     );
     _termStartDate = profile.termStartDate;
+    _degreeLevel = (profile.degreeLevel == 'Postgraduate') ? 'Postgraduate' : 'Undergraduate';
     _selectedLevel = (profile.level != null && ['1', '2', '3', '4'].contains(profile.level))
         ? profile.level!
         : '1';
@@ -544,6 +546,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _isSavingProfile = true);
 
     try {
+      final UserProfile previousProfile = ref.read(userProfileProvider);
+      final Map<String, dynamic> previousSnapshot = previousProfile.toMap();
+
       final isUni = _selectedTrack == AcademicTrack.university;
       final double parsedTargetCgpa = (double.tryParse(_targetCgpaController.text.trim()) ?? 3.75).clamp(0.0, 4.0);
       final String primaryTargetToSave = isUni
@@ -592,6 +597,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         isUniversityStudent: isUni,
         institutionType: isUni ? InstitutionType.university : InstitutionType.college,
         universityName: isUni ? _universityController.text.trim() : null,
+        degreeLevel: isUni ? _degreeLevel : 'Undergraduate',
         major: isUni ? _majorController.text.trim() : null,
         level: isUni ? _selectedLevel : null,
         term: isUni ? _selectedTerm : null,
@@ -606,20 +612,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
       if (mounted) {
         final colors = AppColors.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
           SnackBar(
+            duration: const Duration(seconds: 5),
             backgroundColor: colors.surface,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.surfaceBorder),
+              side: BorderSide(color: colors.surfaceBorder, width: 1),
             ),
-            content: Text(
-              'Profile updated!',
-              style: GoogleFonts.plusJakartaSans(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.bold,
-              ),
+            content: Row(
+              children: [
+                Icon(Icons.check_circle_rounded, color: colors.primary, size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Changes saved',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: colors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            action: SnackBarAction(
+              label: 'UNDO',
+              textColor: colors.secondary,
+              onPressed: () => _revertProfileSnapshot(previousProfile, previousSnapshot),
             ),
           ),
         );
@@ -632,6 +655,93 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       }
     } finally {
       if (mounted) setState(() => _isSavingProfile = false);
+    }
+  }
+
+  Future<void> _revertProfileSnapshot(
+    UserProfile previousProfile,
+    Map<String, dynamic> previousSnapshot,
+  ) async {
+    try {
+      // 1. Restore local UI controllers and track state immediately
+      if (mounted) {
+        setState(() {
+          _fullNameController.text = previousProfile.fullName;
+          _nicknameController.text = previousProfile.nickname;
+          _usernameController.text = previousProfile.username;
+          _emailController.text = previousProfile.email;
+          _phoneController.text = previousProfile.phone;
+          _collegeController.text = previousProfile.college;
+          _districtController.text = previousProfile.district;
+          _universityController.text = previousProfile.universityName ?? '';
+          _majorController.text = previousProfile.major ?? '';
+          _degreeLevel = (previousProfile.degreeLevel == 'Postgraduate') ? 'Postgraduate' : 'Undergraduate';
+          _selectedLevel = (previousProfile.level != null && ['1', '2', '3', '4'].contains(previousProfile.level))
+              ? previousProfile.level!
+              : '1';
+          _selectedTerm = (previousProfile.term != null && ['1', '2'].contains(previousProfile.term))
+              ? previousProfile.term!
+              : '1';
+          _targetCgpaController.text = previousProfile.targetGpa > 0
+              ? previousProfile.targetGpa.toStringAsFixed(2)
+              : '3.75';
+          _termStartDate = previousProfile.termStartDate;
+          _dailyFocusGoal = previousProfile.dailyFocusGoalHours > 0 ? previousProfile.dailyFocusGoalHours : 1.0;
+
+          if (previousProfile.isUniversityStudent) {
+            _selectedTrack = AcademicTrack.university;
+          } else if (previousProfile.primaryTarget == 'HSC Candidate / Board Exam') {
+            _selectedTrack = AcademicTrack.college;
+          } else {
+            _selectedTrack = AcademicTrack.admission;
+          }
+          _hscBatch = _batchOptions.contains(previousProfile.hscBatch) ? previousProfile.hscBatch : '2025';
+          _hscGroup = _groupOptions.contains(previousProfile.hscGroup) ? previousProfile.hscGroup : 'Science';
+          _primaryTarget = previousProfile.primaryTarget;
+          _secondaryTarget = previousProfile.secondaryTarget;
+        });
+      }
+
+      // 2. Write previous snapshot back to Firestore users/{uid} & Riverpod state
+      final uid = _currentUser?.uid;
+      if (uid != null && uid.isNotEmpty) {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .set(previousSnapshot, SetOptions(merge: true));
+      }
+      await ref.read(userProfileProvider.notifier).saveProfile(previousProfile, uid: uid);
+
+      if (mounted) {
+        final colors = AppColors.of(context);
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            backgroundColor: colors.surface,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colors.surfaceBorder, width: 1),
+            ),
+            content: Text(
+              'Changes reverted',
+              style: GoogleFonts.plusJakartaSans(
+                color: colors.textPrimary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: const Color(0xFFEF4444), content: Text('Revert failed: $e')),
+        );
+      }
     }
   }
  
@@ -1119,20 +1229,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (isUni) {
       final dept = _majorController.text.trim();
       final uni = _universityController.text.trim();
-      if (dept.isNotEmpty && uni.isNotEmpty) {
-        bioLine = '$dept Scholar • $uni (Level $_selectedLevel, Term $_selectedTerm)';
-      } else if (uni.isNotEmpty) {
-        bioLine = '$uni • Level $_selectedLevel, Term $_selectedTerm';
+      final programLabel = dept.isNotEmpty ? '$dept $_degreeLevel' : _degreeLevel;
+      if (uni.isNotEmpty) {
+        bioLine = '$programLabel • $uni (Level $_selectedLevel - Term $_selectedTerm)';
       } else {
-        bioLine = 'University Track • Level $_selectedLevel, Term $_selectedTerm';
+        bioLine = '$programLabel • Level $_selectedLevel - Term $_selectedTerm';
       }
-    } else if (_selectedTrack == AcademicTrack.college) {
+    } else {
       final col = _collegeController.text.trim();
       bioLine = col.isNotEmpty
-          ? 'HSC $_hscBatch ($_hscGroup) • $col'
-          : 'HSC $_hscBatch • $_hscGroup Division';
-    } else {
-      bioLine = '$_primaryTarget • HSC $_hscBatch ($_hscGroup)';
+          ? '$_hscGroup Candidate • $col (HSC $_hscBatch)'
+          : '$_hscGroup Candidate (HSC $_hscBatch)';
     }
 
     return Container(
@@ -3113,6 +3220,172 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(
+                    'ACADEMIC PROFILE',
+                    style: GoogleFonts.jetBrainsMono(
+                      color: colors.primary,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (isUni) ...[
+                    _buildInlineInputField(
+                      label: 'University / Institution',
+                      controller: _universityController,
+                      colors: colors,
+                      surfaceColor: colors.recessed,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildInlineInputField(
+                            label: 'Department / Major',
+                            controller: _majorController,
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'Degree Level',
+                            value: _degreeLevel,
+                            items: const ['Undergraduate', 'Postgraduate'],
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => _degreeLevel = v);
+                                setState(() => _degreeLevel = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'Level',
+                            value: _selectedLevel,
+                            items: const ['1', '2', '3', '4'],
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => _selectedLevel = v);
+                                setState(() => _selectedLevel = v);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'Term',
+                            value: _selectedTerm,
+                            items: const ['1', '2'],
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => _selectedTerm = v);
+                                setState(() => _selectedTerm = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    _buildInlineInputField(
+                      label: 'College / Institution',
+                      controller: _collegeController,
+                      colors: colors,
+                      surfaceColor: colors.recessed,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'HSC Batch',
+                            value: _hscBatch,
+                            items: _batchOptions,
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => _hscBatch = v);
+                                setState(() => _hscBatch = v);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'HSC Group / Division',
+                            value: _hscGroup,
+                            items: _groupOptions,
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() {
+                                  _hscGroup = v;
+                                  if (!_allTargetOptions.contains(_primaryTarget)) {
+                                    _primaryTarget = _allTargetOptions.first;
+                                  }
+                                });
+                                setState(() {
+                                  _hscGroup = v;
+                                  if (!_allTargetOptions.contains(_primaryTarget)) {
+                                    _primaryTarget = _allTargetOptions.first;
+                                  }
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_selectedTrack == AcademicTrack.admission) ...[
+                      const SizedBox(height: 12),
+                      _buildInlineDropdownField(
+                        label: 'Primary Admission Target',
+                        value: _allTargetOptions.contains(_primaryTarget)
+                            ? _primaryTarget
+                            : _allTargetOptions.first,
+                        items: _allTargetOptions,
+                        colors: colors,
+                        surfaceColor: colors.recessed,
+                        onChanged: (v) {
+                          if (v != null) {
+                            setModalState(() => _onPrimaryTargetChanged(v));
+                          }
+                        },
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 18),
+                  Divider(color: colors.surfaceBorder, height: 1),
+                  const SizedBox(height: 14),
+                  Text(
+                    'PERSONAL IDENTITY',
+                    style: GoogleFonts.jetBrainsMono(
+                      color: colors.textMuted,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   _buildInlineInputField(
                     label: 'Full Name',
                     controller: _fullNameController,
@@ -3163,67 +3436,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Divider(color: colors.surfaceBorder, height: 1),
-                  const SizedBox(height: 14),
-                  if (isUni) ...[
-                    _buildInlineInputField(
-                      label: 'University / Institution',
-                      controller: _universityController,
-                      colors: colors,
-                      surfaceColor: colors.recessed,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildInlineInputField(
-                      label: 'Department / Major',
-                      controller: _majorController,
-                      colors: colors,
-                      surfaceColor: colors.recessed,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildInlineDropdownField(
-                            label: 'Level',
-                            value: _selectedLevel,
-                            items: const ['1', '2', '3', '4'],
-                            colors: colors,
-                            surfaceColor: colors.recessed,
-                            onChanged: (v) {
-                              if (v != null) {
-                                setModalState(() => _selectedLevel = v);
-                                setState(() => _selectedLevel = v);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _buildInlineDropdownField(
-                            label: 'Term',
-                            value: _selectedTerm,
-                            items: const ['1', '2'],
-                            colors: colors,
-                            surfaceColor: colors.recessed,
-                            onChanged: (v) {
-                              if (v != null) {
-                                setModalState(() => _selectedTerm = v);
-                                setState(() => _selectedTerm = v);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ] else ...[
-                    _buildInlineInputField(
-                      label: 'College / Institution',
-                      controller: _collegeController,
-                      colors: colors,
-                      surfaceColor: colors.recessed,
-                    ),
-                  ],
                 ],
               ),
             ),

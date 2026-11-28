@@ -31,6 +31,7 @@ class UserProfile {
   final String? level;        // e.g., "Level 2"
   final String? term;         // e.g., "Term 1"
   final String? universityName;
+  final String degreeLevel;   // e.g., "Undergraduate", "Postgraduate"
   final DateTime? termStartDate;
 
   // College Fields (nullable if university)
@@ -82,6 +83,7 @@ class UserProfile {
     this.level,
     this.term,
     this.universityName,
+    this.degreeLevel = 'Undergraduate',
     this.termStartDate,
     this.collegeClass,
     this.academicGroup,
@@ -272,6 +274,8 @@ class UserProfile {
     final lvl = map['level'] as String?;
     final trm = map['term'] as String?;
     final uniName = map['universityName'] as String? ?? map['university_name'] as String?;
+    final degLevel = (map['degreeLevel'] as String? ?? map['degree_level'] as String?)?.trim();
+    final resolvedDegLevel = (degLevel != null && degLevel.isNotEmpty) ? degLevel : 'Undergraduate';
 
     final cClass = map['collegeClass'] as String? ?? map['college_class'] as String? ?? (track == InstitutionType.college ? lvl : null);
     final aGroup = map['academicGroup'] as String? ?? map['academic_group'] as String? ?? map['hscGroup'] as String? ?? map['hsc_group'] as String?;
@@ -345,6 +349,7 @@ class UserProfile {
       level: lvl,
       term: trm,
       universityName: uniName,
+      degreeLevel: resolvedDegLevel,
       termStartDate: termStart,
       collegeClass: cClass,
       academicGroup: aGroup ?? 'Science',
@@ -419,6 +424,8 @@ class UserProfile {
       'term': term,
       'universityName': universityName,
       'university_name': universityName,
+      'degreeLevel': degreeLevel,
+      'degree_level': degreeLevel,
       'termStartDate': termStartDate != null ? Timestamp.fromDate(termStartDate!) : null,
       'term_start_date': termStartDate != null ? Timestamp.fromDate(termStartDate!) : null,
       'collegeClass': collegeClass,
@@ -492,6 +499,7 @@ class UserProfile {
     String? level,
     String? term,
     String? universityName,
+    String? degreeLevel,
     DateTime? termStartDate,
     bool clearTermStartDate = false,
     String? collegeClass,
@@ -545,6 +553,7 @@ class UserProfile {
       level: level ?? this.level,
       term: term ?? this.term,
       universityName: universityName ?? this.universityName,
+      degreeLevel: degreeLevel ?? this.degreeLevel,
       termStartDate: clearTermStartDate ? null : (termStartDate ?? this.termStartDate),
       collegeClass: collegeClass ?? this.collegeClass,
       academicGroup: academicGroup ?? hscGroup ?? this.academicGroup,
