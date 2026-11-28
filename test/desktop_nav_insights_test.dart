@@ -206,7 +206,7 @@ void main() {
 
       // Popup menu items
       expect(find.text('student@chondrobindu.edu'), findsOneWidget);
-      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Profile & Preferences'), findsOneWidget);
       expect(find.text('Help & Support'), findsOneWidget);
       expect(find.text('About Developer'), findsOneWidget);
       expect(find.text('Sign Out'), findsOneWidget);
@@ -405,7 +405,7 @@ void main() {
 
       // PopupMenu is open, PopupRoute barrier is active
       expect(find.byType(ModalBarrier), findsWidgets);
-      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Profile & Preferences'), findsOneWidget);
 
       // Switch to mobile breakpoint (unmounting DesktopNavBar)
       toggleBreakpoint(() {
@@ -416,7 +416,7 @@ void main() {
 
       // DesktopNavBar unmounted and active PopupRoute barrier was safely popped in deactivate()
       expect(find.byType(DesktopNavBar), findsNothing);
-      expect(find.text('Settings'), findsNothing);
+      expect(find.text('Profile & Preferences'), findsNothing);
     });
   });
 }

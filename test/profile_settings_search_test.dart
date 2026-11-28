@@ -340,7 +340,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify Header and Name
-      expect(find.text('Personal Profile'), findsOneWidget);
+      expect(find.text('Profile & Preferences'), findsWidgets);
       expect(find.text('Shahriyer Sayem'), findsWidgets);
 
       // Verify 3 Academic Tracks selector rendered
@@ -350,7 +350,7 @@ void main() {
       expect(find.text('Admission Prep'), findsOneWidget);
 
       // Verify University specific fields visible (Target CGPA & Term Start Date)
-      expect(find.text('Target CGPA'), findsOneWidget);
+      expect(find.text('Target CGPA'), findsWidgets);
       expect(find.text('Term Start Date'), findsOneWidget);
       expect(find.text('Archived Semesters'), findsOneWidget);
 
@@ -423,7 +423,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Personal Profile'), findsOneWidget);
+      expect(find.text('Profile & Preferences'), findsWidgets);
 
       // Dark Mode test
       await tester.pumpWidget(
@@ -441,7 +441,49 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Personal Profile'), findsOneWidget);
+      expect(find.text('Profile & Preferences'), findsWidgets);
+    });
+
+    testWidgets('profile screen renders cleanly on 390px Mobile viewport', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const initialProfile = UserProfile(
+        uid: 'user_mobile',
+        email: 'mobile@buet.ac.bd',
+        displayName: 'Mobile Scholar',
+        fullName: 'Mobile Scholar',
+        nickname: 'Mobile',
+        username: 'mobile_scholar',
+        institutionType: InstitutionType.university,
+        isLoaded: true,
+        universityName: 'BUET',
+        department: 'EEE',
+        level: '2',
+        term: '1',
+        targetGpa: 3.80,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            userProfileProvider.overrideWith((ref) => MockUserProfileNotifier(initialProfile)),
+            currentStreakProvider.overrideWith((ref) => 4),
+            totalFocusMinutesProvider.overrideWith((ref) => 900),
+            totalCompletedExamsCountProvider.overrideWith((ref) => 2),
+          ],
+          child: const MaterialApp(
+            home: ProfileScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Academic Profile'), findsOneWidget);
+      expect(find.text('ACADEMIC PASSPORT'), findsOneWidget);
     });
   });
 }

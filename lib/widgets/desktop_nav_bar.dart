@@ -721,12 +721,16 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
             children: [
               Icon(Icons.person_outline_rounded, color: colors.textMuted, size: 18),
               const SizedBox(width: 10),
-              Text(
-                'Settings',
-                style: GoogleFonts.plusJakartaSans(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+              Flexible(
+                child: Text(
+                  'Profile & Preferences',
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],

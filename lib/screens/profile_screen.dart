@@ -7,14 +7,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/constants/app_constants.dart';
 import '../core/constants/group_constants.dart';
 import '../core/theme/app_colors.dart';
 import '../providers/analytics_provider.dart';
+import '../providers/firestore_providers.dart';
 import '../providers/nav_provider.dart';
 import '../providers/performance_provider.dart';
 import '../providers/syllabus_provider.dart';
+import '../providers/theme_provider.dart';
 import '../providers/user_profile_provider.dart';
 import '../providers/user_provider.dart';
 import '../services/archive_service.dart';
@@ -55,9 +58,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   bool _isUploadingImage = false;
-
-  // Underlying Signup Method ('email' or 'phone') to dictate field lock status
-  final String _signUpMethod = 'email';
 
   // Text Controllers initialized with userProfileProvider data
   late final TextEditingController _fullNameController;
@@ -221,15 +221,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  /// Get list of secondary targets with 'None' as default first option
-  /// and dynamically excluding the currently selected primary target
-  List<String> get _secondaryTargetOptions {
-    return [
-      'None',
-      ..._allTargetOptions.where((option) => option != _primaryTarget)
-    ];
-  }
-
   void _onPrimaryTargetChanged(String? newTarget) {
     if (newTarget == null) return;
     setState(() {
@@ -374,19 +365,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.graphic_eq_rounded, color: colors.secondary, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Ambient Audio & Soundscapes',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: colors.textPrimary,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.bold,
+              Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.graphic_eq_rounded, color: colors.secondary, size: 20),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Ambient Audio & Soundscapes',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               IconButton(
                 tooltip: _isPreviewPlaying ? 'Stop Audio' : 'Preview Soundscape',
@@ -697,247 +694,1917 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final profile = ref.watch(userProfileProvider);
 
-    // 1. State Checking: Show AppLoadingScreen while loading profile
     if (!profile.isLoaded) {
       return const AppLoadingScreen(message: 'Loading profile settings...');
     }
 
     final colors = AppColors.of(context);
-    final backgroundColor = colors.background;
-    final cardColor = colors.surface;
-    final accentColor = colors.secondary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final themeMode = ref.watch(themeModeProvider);
+    final totalFocusMinutes = ref.watch(totalFocusMinutesProvider);
+    final currentStreak = ref.watch(currentStreakProvider);
+    final completedExams = ref.watch(totalCompletedExamsCountProvider);
+    final attendanceAsync = ref.watch(attendanceRecordsStreamProvider);
+
     final currentUser = _currentUser;
     final displayPhotoUrl = (profile.profileImageUrl != null && profile.profileImageUrl!.isNotEmpty)
         ? profile.profileImageUrl
         : currentUser?.photoURL;
     final bool hasProfileImage = displayPhotoUrl != null && displayPhotoUrl.isNotEmpty;
 
-    final bool isEmailReadOnly = _signUpMethod == 'email';
-    final bool isPhoneReadOnly = _signUpMethod == 'phone';
+    final String resolvedName = _fullNameController.text.trim().isNotEmpty
+        ? _fullNameController.text.trim()
+        : (profile.fullName.isNotEmpty
+            ? profile.fullName
+            : (profile.displayName.isNotEmpty ? profile.displayName : 'Scholar'));
+    final String resolvedEmail = _emailController.text.trim().isNotEmpty
+        ? _emailController.text.trim()
+        : (profile.email.isNotEmpty ? profile.email : (currentUser?.email ?? 'Not linked'));
+
+    String attendanceStatText = '—';
+    final attendanceRecords = attendanceAsync.valueOrNull;
+    if (attendanceRecords != null && attendanceRecords.isNotEmpty) {
+      final presentCount = attendanceRecords.where((r) => r.status.name.toLowerCase() == 'present').length;
+      final pct = (presentCount / attendanceRecords.length) * 100.0;
+      attendanceStatText = '${pct.toStringAsFixed(1)}%';
+    }
 
     return Scaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor: colors.background,
       appBar: AppBar(
         backgroundColor: colors.surface,
         elevation: 0,
-        centerTitle: true,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: colors.textPrimary, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: colors.textPrimary, size: 19),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          'Personal Profile',
+          'Profile & Preferences',
           style: GoogleFonts.plusJakartaSans(
             color: colors.textPrimary,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
           ),
         ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: colors.surfaceBorder),
+        ),
         actions: [
-          // TASK 4: Clean history icon in AppBar for university students to access previous admission data
-          if (profile.isUniversityStudent)
-            IconButton(
-              icon: Icon(Icons.history_rounded, color: accentColor, size: 22),
-              tooltip: 'Access Previous Admission Data',
-              onPressed: () {
-                SafeHaptics.lightImpact();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AdmissionArchiveScreen()),
-                );
-              },
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: TextButton.icon(
+              onPressed: _isSavingProfile ? null : _saveProfile,
+              style: TextButton.styleFrom(
+                backgroundColor: colors.primary.withValues(alpha: 0.14),
+                foregroundColor: colors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: colors.primary.withValues(alpha: 0.35)),
+                ),
+              ),
+              icon: _isSavingProfile
+                  ? AppPreloader(size: 14, strokeWidth: 2, color: colors.primary)
+                  : Icon(Icons.save_rounded, size: 16, color: colors.primary),
+              label: Text(
+                _isSavingProfile ? 'Saving...' : 'Save Changes',
+                style: GoogleFonts.plusJakartaSans(
+                  color: colors.primary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, color: Color(0xFFEF4444), size: 22),
-            tooltip: 'Sign Out',
-            onPressed: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  backgroundColor: colors.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: colors.surfaceBorder),
+          ),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop = constraints.maxWidth >= 900;
+            final horizontalPad = isDesktop ? 32.0 : 16.0;
+            final verticalPad = isDesktop ? 28.0 : 16.0;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: verticalPad),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1320),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isDesktop)
+                        _buildDesktopHeaderBanner(colors, isDark)
+                      else
+                        _buildMobileHeaderBanner(colors, isDark),
+                      SizedBox(height: isDesktop ? 24 : 16),
+                      if (isDesktop)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildIdentityHeroCard(
+                                    colors: colors,
+                                    isDark: isDark,
+                                    resolvedName: resolvedName,
+                                    resolvedEmail: resolvedEmail,
+                                    displayPhotoUrl: displayPhotoUrl,
+                                    hasProfileImage: hasProfileImage,
+                                    totalFocusMinutes: totalFocusMinutes,
+                                    attendanceStatText: attendanceStatText,
+                                    currentStreak: currentStreak,
+                                    completedExams: completedExams,
+                                  ),
+                                  const SizedBox(height: 20),
+                                  _buildAcademicPassportCard(
+                                    colors: colors,
+                                    isDark: isDark,
+                                    profile: profile,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  _buildSecuritySealNoteCard(colors, isDark),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                            Expanded(
+                              flex: 8,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildAppearanceThemeCard(colors, isDark, themeMode),
+                                  const SizedBox(height: 20),
+                                  _buildAcademicCalibrationsCard(colors, isDark, profile),
+                                  const SizedBox(height: 20),
+                                  _buildFocusAndSoundscapeCard(colors, isDark),
+                                  const SizedBox(height: 20),
+                                  _buildAccountSyncSecurityCard(colors, isDark, profile),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildIdentityHeroCard(
+                              colors: colors,
+                              isDark: isDark,
+                              resolvedName: resolvedName,
+                              resolvedEmail: resolvedEmail,
+                              displayPhotoUrl: displayPhotoUrl,
+                              hasProfileImage: hasProfileImage,
+                              totalFocusMinutes: totalFocusMinutes,
+                              attendanceStatText: attendanceStatText,
+                              currentStreak: currentStreak,
+                              completedExams: completedExams,
+                            ),
+                            const SizedBox(height: 16),
+                            _buildAcademicPassportCard(
+                              colors: colors,
+                              isDark: isDark,
+                              profile: profile,
+                            ),
+                            const SizedBox(height: 20),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'SCHOLAR PREFERENCES',
+                                  style: GoogleFonts.jetBrainsMono(
+                                    color: colors.textMuted,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.0,
+                                  ),
+                                ),
+                                Text(
+                                  _selectedTrack == AcademicTrack.university
+                                      ? 'L$_selectedLevel • T$_selectedTerm'
+                                      : 'HSC $_hscBatch',
+                                  style: GoogleFonts.jetBrainsMono(
+                                    color: colors.textMuted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            _buildAppearanceThemeCard(colors, isDark, themeMode),
+                            const SizedBox(height: 16),
+                            _buildAcademicCalibrationsCard(colors, isDark, profile),
+                            const SizedBox(height: 16),
+                            _buildFocusAndSoundscapeCard(colors, isDark),
+                            const SizedBox(height: 16),
+                            _buildAccountSyncSecurityCard(colors, isDark, profile),
+                            const SizedBox(height: 16),
+                            _buildSecuritySealNoteCard(colors, isDark),
+                          ],
+                        ),
+                      const SizedBox(height: 40),
+                    ],
                   ),
-                  title: Text('Sign Out', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.bold)),
-                  content: Text('Are you sure you want to sign out?', style: GoogleFonts.plusJakartaSans(color: colors.textMuted)),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text('Cancel', style: GoogleFonts.plusJakartaSans(color: colors.textMuted)),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFEF4444),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopHeaderBanner(ChondrobinduThemeColors colors, bool isDark) {
+    final emerald = isDark ? const Color(0xFF4ADE80) : const Color(0xFF3B7A57);
+    final termBadge = _selectedTrack == AcademicTrack.university
+        ? 'L$_selectedLevel • T$_selectedTerm'
+        : (_selectedTrack == AcademicTrack.college ? 'HSC $_hscBatch' : 'ADMISSION $_hscBatch');
+
+    return Container(
+      padding: const EdgeInsets.only(bottom: 18),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.surfaceBorder, width: 1)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'CHON-SETTINGS // ATELIER PREFERENCES & SCHOLAR IDENTITY',
+                      style: GoogleFonts.jetBrainsMono(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.7,
                       ),
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: Text('Sign Out', style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold)),
+                    ),
+                    Text(
+                      '•',
+                      style: GoogleFonts.jetBrainsMono(
+                        color: colors.textMuted.withValues(alpha: 0.5),
+                        fontSize: 11,
+                      ),
+                    ),
+                    Text(
+                      termBadge,
+                      style: GoogleFonts.jetBrainsMono(
+                        color: colors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
-              );
+                const SizedBox(height: 6),
+                Text(
+                  'Profile & Preferences',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Manage scholar credentials, term calibrations, focus rhythms, and workspace aesthetics tailored for deep inquiries.',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textMuted,
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: colors.surfaceBorder, width: 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: emerald, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Cloud Synced — Active',
+                  style: GoogleFonts.jetBrainsMono(
+                    color: colors.textPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.verified_rounded, color: emerald, size: 15),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-              if (confirm == true) {
-                await ref.read(authServiceProvider).signOut();
-                if (!context.mounted) return;
-                Navigator.of(context).popUntil((route) => route.isFirst);
+  Widget _buildMobileHeaderBanner(ChondrobinduThemeColors colors, bool isDark) {
+    final emerald = isDark ? const Color(0xFF4ADE80) : const Color(0xFF3B7A57);
+    final termBadge = _selectedTrack == AcademicTrack.university
+        ? 'L$_selectedLevel T$_selectedTerm • SCHOLAR PASSPORT'
+        : 'HSC $_hscBatch • SCHOLAR PASSPORT';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                termBadge,
+                style: GoogleFonts.jetBrainsMono(
+                  color: colors.textMuted,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Academic Profile',
+                style: GoogleFonts.plusJakartaSans(
+                  color: colors.textPrimary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: colors.surfaceBorder, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: emerald, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Cloud Synced',
+                style: GoogleFonts.jetBrainsMono(
+                  color: colors.textPrimary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildIdentityHeroCard({
+    required ChondrobinduThemeColors colors,
+    required bool isDark,
+    required String resolvedName,
+    required String resolvedEmail,
+    required String? displayPhotoUrl,
+    required bool hasProfileImage,
+    required int totalFocusMinutes,
+    required String attendanceStatText,
+    required int currentStreak,
+    required int completedExams,
+  }) {
+    final innerBg = isDark ? const Color(0xFF171C24) : colors.recessed;
+    final emerald = isDark ? const Color(0xFF4ADE80) : const Color(0xFF3B7A57);
+    final isUni = _selectedTrack == AcademicTrack.university;
+
+    final String focusHoursText = totalFocusMinutes >= 60
+        ? '${(totalFocusMinutes / 60).toStringAsFixed(1)}h'
+        : '${totalFocusMinutes}m';
+
+    final String bioLine;
+    if (isUni) {
+      final dept = _majorController.text.trim();
+      final uni = _universityController.text.trim();
+      if (dept.isNotEmpty && uni.isNotEmpty) {
+        bioLine = '$dept Scholar • $uni (Level $_selectedLevel, Term $_selectedTerm)';
+      } else if (uni.isNotEmpty) {
+        bioLine = '$uni • Level $_selectedLevel, Term $_selectedTerm';
+      } else {
+        bioLine = 'University Track • Level $_selectedLevel, Term $_selectedTerm';
+      }
+    } else if (_selectedTrack == AcademicTrack.college) {
+      final col = _collegeController.text.trim();
+      bioLine = col.isNotEmpty
+          ? 'HSC $_hscBatch ($_hscGroup) • $col'
+          : 'HSC $_hscBatch • $_hscGroup Division';
+    } else {
+      bioLine = '$_primaryTarget • HSC $_hscBatch ($_hscGroup)';
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 76,
+            child: Container(
+              decoration: BoxDecoration(
+                color: innerBg,
+                border: Border(bottom: BorderSide(color: colors.surfaceBorder, width: 1)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+            child: Column(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 92,
+                      height: 92,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.surface,
+                        border: Border.all(color: colors.surfaceBorder, width: 2.5),
+                      ),
+                      child: ClipOval(
+                        child: _isUploadingImage
+                            ? Center(child: AppPreloader(size: 28, color: colors.primary))
+                            : hasProfileImage
+                                ? Image.network(
+                                    displayPhotoUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (ctx, err, st) => Center(
+                                      child: Text(
+                                        resolvedName.isNotEmpty ? resolvedName[0].toUpperCase() : 'S',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          color: colors.primary,
+                                          fontSize: 32,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : Center(
+                                    child: Text(
+                                      resolvedName.isNotEmpty ? resolvedName[0].toUpperCase() : 'S',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: colors.primary,
+                                        fontSize: 32,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: InkWell(
+                        onTap: _isUploadingImage ? null : _pickAndUploadProfileImage,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: colors.primary,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: colors.surface, width: 2),
+                          ),
+                          child: Icon(
+                            Icons.photo_camera_rounded,
+                            size: 15,
+                            color: isDark ? const Color(0xFF171C24) : const Color(0xFFF7F5F0),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  resolvedName,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: innerBg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: colors.surfaceBorder, width: 1),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          resolvedEmail,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.jetBrainsMono(
+                            color: colors.textPrimary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(Icons.check_circle_rounded, color: emerald, size: 13),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  bioLine,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textMuted,
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.only(top: 16),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: colors.surfaceBorder, width: 1)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _buildHeroStatCell(
+                          value: focusHoursText,
+                          label: 'Focus Logged',
+                          valueColor: colors.textPrimary,
+                          colors: colors,
+                        ),
+                      ),
+                      Container(width: 1, height: 28, color: colors.surfaceBorder),
+                      Expanded(
+                        child: isUni
+                            ? _buildHeroStatCell(
+                                value: attendanceStatText,
+                                label: 'Attendance',
+                                valueColor: colors.textPrimary,
+                                colors: colors,
+                              )
+                            : _buildHeroStatCell(
+                                value: '${currentStreak}d',
+                                label: 'Study Streak',
+                                valueColor: colors.textPrimary,
+                                colors: colors,
+                              ),
+                      ),
+                      Container(width: 1, height: 28, color: colors.surfaceBorder),
+                      Expanded(
+                        child: isUni
+                            ? _buildHeroStatCell(
+                                value: _targetCgpaController.text.trim().isNotEmpty
+                                    ? _targetCgpaController.text.trim()
+                                    : '3.75',
+                                label: 'Target CGPA',
+                                valueColor: colors.secondary,
+                                colors: colors,
+                              )
+                            : _buildHeroStatCell(
+                                value: '$completedExams',
+                                label: 'Exams Logged',
+                                valueColor: colors.secondary,
+                                colors: colors,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeroStatCell({
+    required String value,
+    required String label,
+    required Color valueColor,
+    required ChondrobinduThemeColors colors,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.jetBrainsMono(
+            color: valueColor,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.jetBrainsMono(
+            color: colors.textMuted,
+            fontSize: 10.5,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAcademicPassportCard({
+    required ChondrobinduThemeColors colors,
+    required bool isDark,
+    required UserProfile profile,
+  }) {
+    final innerBg = isDark ? const Color(0xFF171C24) : colors.recessed;
+    final isUni = _selectedTrack == AcademicTrack.university;
+    final trackBadge = isUni
+        ? 'UNIVERSITY TRACK'
+        : (_selectedTrack == AcademicTrack.college ? 'COLLEGE / HSC' : 'ADMISSION PREP');
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.badge_outlined, size: 18, color: colors.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'ACADEMIC PASSPORT',
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.textPrimary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: innerBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: colors.surfaceBorder, width: 1),
+                ),
+                child: Text(
+                  trackBadge,
+                  style: GoogleFonts.jetBrainsMono(
+                    color: colors.primary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: innerBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.surfaceBorder, width: 1),
+            ),
+            child: isUni
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildPassportCell(
+                        label: 'INSTITUTION',
+                        value: _universityController.text.trim().isNotEmpty
+                            ? _universityController.text.trim()
+                            : 'Not configured',
+                        colors: colors,
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(color: colors.surfaceBorder, height: 1),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildPassportCell(
+                              label: 'DEPARTMENT / MAJOR',
+                              value: _majorController.text.trim().isNotEmpty
+                                  ? _majorController.text.trim()
+                                  : 'Not set',
+                              colors: colors,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildPassportCell(
+                              label: 'CURRENT TERM',
+                              value: 'L$_selectedLevel • T$_selectedTerm',
+                              colors: colors,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(color: colors.surfaceBorder, height: 1),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildPassportCell(
+                              label: 'USERNAME',
+                              value: _usernameController.text.trim().isNotEmpty
+                                  ? '@${_usernameController.text.trim()}'
+                                  : '@scholar',
+                              colors: colors,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildPassportCell(
+                              label: 'TERM START',
+                              value: _termStartDate != null
+                                  ? DateFormat('dd MMM yyyy').format(_termStartDate!)
+                                  : 'Not set',
+                              colors: colors,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildPassportCell(
+                        label: 'COLLEGE / INSTITUTION',
+                        value: _collegeController.text.trim().isNotEmpty
+                            ? _collegeController.text.trim()
+                            : 'Not configured',
+                        colors: colors,
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(color: colors.surfaceBorder, height: 1),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildPassportCell(
+                              label: 'HSC BATCH',
+                              value: 'Batch $_hscBatch',
+                              colors: colors,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildPassportCell(
+                              label: 'HSC GROUP',
+                              value: _hscGroup,
+                              colors: colors,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(color: colors.surfaceBorder, height: 1),
+                      const SizedBox(height: 10),
+                      if (_selectedTrack == AcademicTrack.admission)
+                        _buildPassportCell(
+                          label: 'PRIMARY ADMISSION TARGET',
+                          value: _primaryTarget,
+                          colors: colors,
+                        )
+                      else
+                        _buildPassportCell(
+                          label: 'HOME DISTRICT',
+                          value: _districtController.text.trim().isNotEmpty
+                              ? _districtController.text.trim()
+                              : 'Not set',
+                          colors: colors,
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 40,
+            child: ElevatedButton.icon(
+              onPressed: () => _showEditProfileDialog(context, profile, colors),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isDark ? const Color(0xFF2E3846) : colors.primary,
+                foregroundColor: isDark ? colors.textPrimary : const Color(0xFFF7F5F0),
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: Icon(
+                Icons.edit_note_rounded,
+                size: 18,
+                color: isDark ? colors.primary : const Color(0xFFF7F5F0),
+              ),
+              label: Text(
+                'Edit Academic Profile',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 40,
+            child: OutlinedButton.icon(
+              onPressed: () => _exportPdfReport(context, ref),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: innerBg,
+                foregroundColor: colors.textMuted,
+                side: BorderSide(color: colors.surfaceBorder, width: 1),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: Icon(Icons.download_rounded, size: 17, color: colors.primary),
+              label: Text(
+                'Export Progress Report (.PDF)',
+                style: GoogleFonts.plusJakartaSans(
+                  color: colors.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+          if (isUni) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 40,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ArchivedTermsScreen()),
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: innerBg,
+                  foregroundColor: colors.textPrimary,
+                  side: BorderSide(color: colors.surfaceBorder, width: 1),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: Icon(Icons.inventory_2_outlined, size: 17, color: colors.secondary),
+                label: Text(
+                  'Archived Semesters',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ] else if (_selectedTrack == AcademicTrack.admission) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 40,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdmissionArchiveScreen()),
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: innerBg,
+                  foregroundColor: colors.textPrimary,
+                  side: BorderSide(color: colors.surfaceBorder, width: 1),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: Icon(Icons.archive_outlined, size: 17, color: colors.secondary),
+                label: Text(
+                  'Admission Archive',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPassportCell({
+    required String label,
+    required String value,
+    required ChondrobinduThemeColors colors,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.jetBrainsMono(
+            color: colors.textMuted,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.7,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.jetBrainsMono(
+            color: colors.textPrimary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSecuritySealNoteCard(ChondrobinduThemeColors colors, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: colors.secondary.withValues(alpha: 0.16),
+              shape: BoxShape.circle,
+              border: Border.all(color: colors.secondary.withValues(alpha: 0.35)),
+            ),
+            child: Icon(Icons.verified_user_outlined, color: colors.secondary, size: 19),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Credentials and academic telemetry are synchronized securely with Firebase Cloud Firestore.',
+              style: GoogleFonts.plusJakartaSans(
+                color: colors.textMuted,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAppearanceThemeCard(
+    ChondrobinduThemeColors colors,
+    bool isDark,
+    ThemeMode activeMode,
+  ) {
+    final innerBg = isDark ? const Color(0xFF171C24) : colors.recessed;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.palette_outlined, color: colors.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Appearance & Visual Theme',
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Select your preferred visual atmosphere. Custom formulated for low eye-strain studying during extended focus sessions.',
+            style: GoogleFonts.plusJakartaSans(
+              color: colors.textMuted,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isCompact = constraints.maxWidth < 480;
+              final tiles = [
+                _buildThemeOptionCard(
+                  title: 'Lime Wash',
+                  subtitle: 'Light • Natural plaster & indigo ink',
+                  icon: Icons.wb_sunny_rounded,
+                  iconColor: const Color(0xFFC88256),
+                  isSelected: activeMode == ThemeMode.light,
+                  colors: colors,
+                  innerBg: innerBg,
+                  previewBuilder: () => Container(
+                    height: 54,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEDEAE0),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFDCD7C8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          height: 7,
+                          width: 44,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2F4A6D),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFA5673F),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              height: 5,
+                              width: 52,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1F2A3A).withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  onTap: () {
+                    SafeHaptics.selectionClick();
+                    ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.light);
+                  },
+                ),
+                _buildThemeOptionCard(
+                  title: 'Indigo Slate',
+                  subtitle: 'Dark • Deep nocturne contrast',
+                  icon: Icons.nightlight_round,
+                  iconColor: const Color(0xFF8FA8C8),
+                  isSelected: activeMode == ThemeMode.dark,
+                  colors: colors,
+                  innerBg: innerBg,
+                  previewBuilder: () => Container(
+                    height: 54,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF171C24),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF2E3846)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          height: 7,
+                          width: 44,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF8FA8C8),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFC88256),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              height: 5,
+                              width: 52,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEDEAE0).withValues(alpha: 0.3),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  onTap: () {
+                    SafeHaptics.selectionClick();
+                    ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.dark);
+                  },
+                ),
+                _buildThemeOptionCard(
+                  title: 'System Auto',
+                  subtitle: 'Synchronized with OS solar cycle',
+                  icon: Icons.settings_suggest_rounded,
+                  iconColor: colors.textMuted,
+                  isSelected: activeMode == ThemeMode.system,
+                  colors: colors,
+                  innerBg: innerBg,
+                  previewBuilder: () => Container(
+                    height: 54,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: colors.surfaceBorder),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            color: const Color(0xFFEDEAE0),
+                            padding: const EdgeInsets.all(6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  height: 6,
+                                  width: 22,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF2F4A6D),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                                Container(
+                                  height: 5,
+                                  width: 28,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1F2A3A).withValues(alpha: 0.35),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Container(
+                            color: const Color(0xFF171C24),
+                            padding: const EdgeInsets.all(6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  height: 6,
+                                  width: 22,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF8FA8C8),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                                Container(
+                                  height: 5,
+                                  width: 28,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEDEAE0).withValues(alpha: 0.3),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  onTap: () {
+                    SafeHaptics.selectionClick();
+                    ref.read(themeModeProvider.notifier).setThemeMode(ThemeMode.system);
+                  },
+                ),
+              ];
+
+              if (isCompact) {
+                return Column(
+                  children: [
+                    tiles[0],
+                    const SizedBox(height: 10),
+                    tiles[1],
+                    const SizedBox(height: 10),
+                    tiles[2],
+                  ],
+                );
               }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: tiles[0]),
+                  const SizedBox(width: 12),
+                  Expanded(child: tiles[1]),
+                  const SizedBox(width: 12),
+                  Expanded(child: tiles[2]),
+                ],
+              );
             },
           ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Profile Avatar & Camera Button
-                    Center(
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(4),
+    );
+  }
+
+  Widget _buildThemeOptionCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconColor,
+    required bool isSelected,
+    required ChondrobinduThemeColors colors,
+    required Color innerBg,
+    required Widget Function() previewBuilder,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: innerBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? colors.primary : colors.surfaceBorder,
+            width: isSelected ? 1.8 : 1.0,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 15, color: iconColor),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isSelected ? colors.primary : colors.surface,
+                    border: Border.all(
+                      color: isSelected ? colors.primary : colors.surfaceBorder,
+                    ),
+                  ),
+                  child: isSelected
+                      ? Center(
+                          child: Container(
+                            width: 6,
+                            height: 6,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(
-                                color: accentColor.withValues(alpha: 0.4),
-                                width: 2,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: accentColor.withValues(alpha: 0.2),
-                                  blurRadius: 20,
-                                  spreadRadius: 2,
-                                ),
-                              ],
-                            ),
-                            child: CircleAvatar(
-                              radius: 48,
-                              backgroundColor: cardColor,
-                              backgroundImage: hasProfileImage
-                                  ? NetworkImage(displayPhotoUrl)
-                                  : null,
-                              child: !hasProfileImage
-                                  ? (_isUploadingImage
-                                      ? const AppPreloader(size: 26, strokeWidth: 2.5)
-                                      : Icon(Icons.person_rounded, size: 48, color: colors.textMuted))
-                                  : (_isUploadingImage
-                                      ? Container(
-                                          decoration: BoxDecoration(
-                                            color: Colors.black.withValues(alpha: 0.5),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Center(
-                                            child: AppPreloader(size: 26, strokeWidth: 2.5),
-                                          ),
-                                        )
-                                      : null),
+                              color: colors.background,
                             ),
                           ),
-                          Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: GestureDetector(
-                              onTap: _isUploadingImage ? null : _pickAndUploadProfileImage,
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: colors.secondary,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: backgroundColor, width: 2.5),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.3),
-                                      blurRadius: 6,
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.camera_alt_rounded,
-                                  size: 16,
-                                  color: Color(0xFF171C24),
-                                ),
+                        )
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            previewBuilder(),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.jetBrainsMono(
+                color: isSelected ? colors.primary : colors.textMuted,
+                fontSize: 10.5,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAcademicCalibrationsCard(
+    ChondrobinduThemeColors colors,
+    bool isDark,
+    UserProfile profile,
+  ) {
+    final innerBg = isDark ? const Color(0xFF171C24) : colors.recessed;
+    final isUni = _selectedTrack == AcademicTrack.university;
+
+    final double targetCgpaVal =
+        (double.tryParse(_targetCgpaController.text.trim()) ?? 3.75).clamp(2.0, 4.0);
+    final String tierLabel = targetCgpaVal >= 3.75
+        ? "DEAN'S LIST"
+        : (targetCgpaVal >= 3.50 ? 'FIRST CLASS' : 'GOOD STANDING');
+
+    int elapsedWeeks = 0;
+    double progressPct = 0.0;
+    if (_termStartDate != null) {
+      final days = DateTime.now().difference(_termStartDate!).inDays;
+      elapsedWeeks = (days / 7).floor().clamp(0, 14);
+      progressPct = (days / (14 * 7)).clamp(0.0, 1.0);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.architecture_rounded, color: colors.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Academic Calibrations & Grading Matrix',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Configure your academic track, evaluation formula, and term milestones.',
+            style: GoogleFonts.plusJakartaSans(
+              color: colors.textMuted,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Academic Track Switcher Bar
+          _buildAcademicTrackSelector(colors),
+          const SizedBox(height: 14),
+          if (isUni) ...[
+            // Target CGPA Calibration Box
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: innerBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.surfaceBorder, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Target CGPA',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Threshold for term honors & GPA forecasting (4.00 Scale)',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: colors.textMuted,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: colors.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: colors.surfaceBorder),
+                            ),
+                            child: Text(
+                              targetCgpaVal.toStringAsFixed(2),
+                              style: GoogleFonts.jetBrainsMono(
+                                color: colors.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: colors.secondary.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: colors.secondary.withValues(alpha: 0.4)),
+                            ),
+                            child: Text(
+                              tierLabel,
+                              style: GoogleFonts.jetBrainsMono(
+                                color: colors.secondary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                         ],
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SliderTheme(
+                    data: SliderThemeData(
+                      activeTrackColor: colors.primary,
+                      inactiveTrackColor: colors.surfaceBorder,
+                      thumbColor: colors.primary,
+                      overlayColor: colors.primary.withValues(alpha: 0.15),
                     ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Text(
-                        profile.fullName.isNotEmpty
-                            ? profile.fullName
-                            : (_fullNameController.text.isNotEmpty ? _fullNameController.text : 'Candidate'),
+                    child: Slider(
+                      value: targetCgpaVal,
+                      min: 2.00,
+                      max: 4.00,
+                      divisions: 40,
+                      onChanged: (val) {
+                        setState(() {
+                          _targetCgpaController.text = val.toStringAsFixed(2);
+                        });
+                      },
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(child: Text('Pass (2.00)', overflow: TextOverflow.ellipsis, style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 10))),
+                      Flexible(child: Text('Good (3.00)', overflow: TextOverflow.ellipsis, style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 10))),
+                      Flexible(
+                        child: Text(
+                          'Target (${targetCgpaVal.toStringAsFixed(2)})',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.jetBrainsMono(color: colors.primary, fontSize: 10, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      Flexible(child: Text('Max (4.00)', overflow: TextOverflow.ellipsis, style: GoogleFonts.jetBrainsMono(color: colors.textMuted, fontSize: 10))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            // Term Velocity & Milestones
+            Text(
+              'CURRENT TERM VELOCITY & MILESTONES',
+              style: GoogleFonts.jetBrainsMono(
+                color: colors.textMuted,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const SizedBox(height: 8),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isNarrow = constraints.maxWidth < 500;
+                final startPickerCard = InkWell(
+                  onTap: () => _pickTermStartDate(context),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: innerBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: colors.surfaceBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.calendar_today_rounded, color: colors.primary, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Term Start Date',
+                                style: GoogleFonts.jetBrainsMono(
+                                  color: colors.textMuted,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _termStartDate != null
+                                    ? DateFormat('dd MMM yyyy').format(_termStartDate!)
+                                    : 'Tap to set start date',
+                                style: GoogleFonts.jetBrainsMono(
+                                  color: colors.textPrimary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.edit_calendar_rounded, color: colors.textMuted, size: 16),
+                      ],
+                    ),
+                  ),
+                );
+
+                final archiveCard = InkWell(
+                  onTap: () => _showArchiveTermModal(context, profile),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: innerBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: colors.surfaceBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.archive_outlined, color: colors.secondary, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'SEMESTER LIFECYCLE',
+                                style: GoogleFonts.jetBrainsMono(
+                                  color: colors.textMuted,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Archive Current Term',
+                                style: GoogleFonts.jetBrainsMono(
+                                  color: colors.textPrimary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: colors.textMuted, size: 18),
+                      ],
+                    ),
+                  ),
+                );
+
+                if (isNarrow) {
+                  return Column(
+                    children: [
+                      startPickerCard,
+                      const SizedBox(height: 10),
+                      archiveCard,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: startPickerCard),
+                    const SizedBox(width: 12),
+                    Expanded(child: archiveCard),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    _termStartDate != null
+                        ? 'Term Progression: Week ${elapsedWeeks.toString().padLeft(2, '0')} of 14'
+                        : 'Term Progression: Not configured',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.jetBrainsMono(
+                      color: colors.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${(progressPct * 100).round()}% Completed',
+                  style: GoogleFonts.jetBrainsMono(
+                    color: colors.secondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: progressPct,
+                minHeight: 8,
+                backgroundColor: innerBg,
+                valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+              ),
+            ),
+          ] else ...[
+            // College / HSC or Admission Prep Track Fields
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: innerBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.surfaceBorder, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _selectedTrack == AcademicTrack.admission
+                            ? 'Admission Target Goals'
+                            : 'College / HSC Configuration',
                         style: GoogleFonts.plusJakartaSans(
                           color: colors.textPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: colors.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+                        ),
+                        child: Text(
+                          '5.00 Scale (HSC)',
+                          style: GoogleFonts.jetBrainsMono(
+                            color: colors.primary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildInlineInputField(
+                    label: 'College / Institution',
+                    controller: _collegeController,
+                    colors: colors,
+                    surfaceColor: colors.surface,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildInlineDropdownField(
+                          label: 'HSC Batch',
+                          value: _hscBatch,
+                          items: _batchOptions,
+                          colors: colors,
+                          surfaceColor: colors.surface,
+                          onChanged: (v) {
+                            if (v != null) setState(() => _hscBatch = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildInlineDropdownField(
+                          label: 'HSC Group',
+                          value: _hscGroup,
+                          items: _groupOptions,
+                          colors: colors,
+                          surfaceColor: colors.surface,
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() {
+                                _hscGroup = v;
+                                if (!_allTargetOptions.contains(_primaryTarget)) {
+                                  _primaryTarget = _allTargetOptions.first;
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_selectedTrack == AcademicTrack.admission) ...[
+                    const SizedBox(height: 12),
+                    _buildInlineDropdownField(
+                      label: 'Admission Target Goal',
+                      value: _allTargetOptions.contains(_primaryTarget)
+                          ? _primaryTarget
+                          : _allTargetOptions.first,
+                      items: _allTargetOptions,
+                      colors: colors,
+                      surfaceColor: colors.surface,
+                      onChanged: _onPrimaryTargetChanged,
                     ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: colors.recessed,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.surfaceBorder),
-                      ),
-                      child: Text(
-                        profile.profileSubtitle,
-                        style: GoogleFonts.plusJakartaSans(
-                          color: colors.secondary,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                    const SizedBox(height: 12),
+                    _buildInlineDropdownField(
+                      label: 'Secondary Target (Optional)',
+                      value: (_secondaryTarget != null &&
+                              (_secondaryTarget == 'None' || _allTargetOptions.contains(_secondaryTarget)))
+                          ? _secondaryTarget!
+                          : 'None',
+                      items: ['None', ..._allTargetOptions.where((e) => e != _primaryTarget)],
+                      colors: colors,
+                      surfaceColor: colors.surface,
+                      onChanged: (v) => setState(() => _secondaryTarget = v),
                     ),
                   ],
-                ),
-                const SizedBox(height: 16),
-
-                // Live Stats Overview Row (Total Focus Time, Streak, Exams Logged)
-                _buildProfileStatsRow(
-                cardColor,
-                accentColor,
-                ref.watch(totalFocusMinutesProvider),
-                ref.watch(currentStreakProvider),
-                ref.watch(totalCompletedExamsCountProvider),
-                colors: colors,
+                ],
               ),
-              const SizedBox(height: 20),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
-              // Academic Track Selector (University / College / Admission)
-              _buildAcademicTrackSelector(colors),
+  Widget _buildFocusAndSoundscapeCard(ChondrobinduThemeColors colors, bool isDark) {
+    final innerBg = isDark ? const Color(0xFF171C24) : colors.recessed;
 
-              // Ambient Audio & Soundscape Preferences Card
-              _buildAmbientAudioPreferencesCard(colors),
-
-              // Daily Focus Goal Setting Card
-              Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: colors.surfaceBorder,
-                    width: 1.0,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: colors.surfaceBorder, width: 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.timer_outlined, color: colors.primary, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Focus Rhythms & Soundscape Defaults',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Configure your daily focus target and ambient acoustic soundscape preferences.',
+                style: GoogleFonts.plusJakartaSans(
+                  color: colors.textMuted,
+                  fontSize: 12.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Daily Focus Goal Box
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: innerBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: colors.surfaceBorder, width: 1),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -945,31 +2612,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Icon(Icons.track_changes_rounded, color: colors.secondary, size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Daily Focus Goal',
-                              style: GoogleFonts.plusJakartaSans(
-                                color: colors.textPrimary,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.bold,
-                              ),
+                        Expanded(
+                          child: Text(
+                            'Daily Focus Goal',
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              color: colors.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: colors.secondary.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: colors.secondary.withValues(alpha: 0.3)),
+                            color: colors.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
                           ),
                           child: Text(
                             '${_dailyFocusGoal.toStringAsFixed(1)}h / day',
                             style: GoogleFonts.jetBrainsMono(
-                              color: colors.secondary,
+                              color: colors.primary,
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -977,1182 +2642,617 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Target focus time benchmarked in Insights charts and daily focus distribution.',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: colors.textMuted,
-                        fontSize: 12,
+                    SliderTheme(
+                      data: SliderThemeData(
+                        activeTrackColor: colors.primary,
+                        inactiveTrackColor: colors.surfaceBorder,
+                        thumbColor: colors.primary,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [1.0, 1.5, 2.0, 3.0, 4.0, 6.0].map((goal) {
-                        final isSelected = (_dailyFocusGoal - goal).abs() < 0.05;
-                        return InkWell(
-                          onTap: () {
-                            SafeHaptics.selectionClick();
-                            setState(() => _dailyFocusGoal = goal);
-                          },
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: isSelected ? colors.secondary : colors.recessed,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isSelected ? colors.secondary : colors.surfaceBorder,
-                              ),
-                            ),
-                            child: Text(
-                              '${goal.toStringAsFixed(goal.truncateToDouble() == goal ? 0 : 1)}h',
-                              style: GoogleFonts.jetBrainsMono(
-                                color: isSelected ? const Color(0xFF171C24) : colors.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-
-              // 2. Personal Information Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20.0),
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(20.0),
-                  border: Border.all(color: colors.surfaceBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.person_outline_rounded, color: accentColor, size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Personal Information',
-                              style: GoogleFonts.plusJakartaSans(
-                                color: colors.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Full Name
-                    _buildFieldLabel('Full Name', isRequired: false, colors: colors),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _fullNameController,
-                      style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                      decoration: _buildInputDecoration(
-                        hintText: 'Enter your full name',
-                        prefixIcon: Icons.badge_outlined,
-                        colors: colors,
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Nickname*
-                    _buildFieldLabel('Nickname', isRequired: true, colors: colors),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _nicknameController,
-                      style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                      decoration: _buildInputDecoration(
-                        hintText: 'e.g., Sayem',
-                        prefixIcon: Icons.face_outlined,
-                        colors: colors,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Nickname is required';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Username*
-                    _buildFieldLabel('Username', isRequired: true, colors: colors),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _usernameController,
-                      style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                      decoration: _buildInputDecoration(
-                        hintText: 'e.g., sayem_25',
-                        prefixIcon: Icons.alternate_email_rounded,
-                        colors: colors,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Username is required';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Email*
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildFieldLabel('Email Address', isRequired: true, colors: colors),
-                        if (isEmailReadOnly)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: colors.recessed,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: colors.surfaceBorder),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.lock_outline_rounded, size: 10, color: colors.textMuted),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Primary Signup (Locked)',
-                                  style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _emailController,
-                      readOnly: isEmailReadOnly,
-                      style: GoogleFonts.plusJakartaSans(
-                        color: isEmailReadOnly ? colors.textMuted : colors.textPrimary,
-                        fontSize: 14,
-                      ),
-                      decoration: _buildInputDecoration(
-                        hintText: 'Email address',
-                        prefixIcon: Icons.email_outlined,
-                        isReadOnly: isEmailReadOnly,
-                        colors: colors,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty || !value.contains('@')) {
-                          return 'Valid email is required';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Phone Number
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildFieldLabel('Phone Number', isRequired: false, colors: colors),
-                        if (isPhoneReadOnly)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: colors.recessed,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: colors.surfaceBorder),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.lock_outline_rounded, size: 10, color: colors.textMuted),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Primary Signup (Locked)',
-                                  style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _phoneController,
-                      readOnly: isPhoneReadOnly,
-                      keyboardType: TextInputType.phone,
-                      style: GoogleFonts.plusJakartaSans(
-                        color: isPhoneReadOnly ? colors.textMuted : colors.textPrimary,
-                        fontSize: 14,
-                      ),
-                      decoration: _buildInputDecoration(
-                        hintText: '+8801XXXXXXXXX',
-                        prefixIcon: Icons.phone_android_outlined,
-                        isReadOnly: isPhoneReadOnly,
-                        colors: colors,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Conditional Fields: University vs HSC
-                    if (_selectedTrack == AcademicTrack.university) ...[
-                      // University Name
-                      _buildFieldLabel('University Name', isRequired: true, colors: colors),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _universityController,
-                        style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                        decoration: _buildInputDecoration(
-                          hintText: 'e.g., BUET, DU, CUET, RUET',
-                          prefixIcon: Icons.account_balance_rounded,
-                          colors: colors,
-                        ),
-                        validator: (value) {
-                          if (_selectedTrack == AcademicTrack.university && (value == null || value.trim().isEmpty)) {
-                            return 'University name is required';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Major / Department
-                      _buildFieldLabel('Major / Department', isRequired: true, colors: colors),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _majorController,
-                        style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                        decoration: _buildInputDecoration(
-                          hintText: 'e.g., EEE, CSE, Mechanical',
-                          prefixIcon: Icons.domain_rounded,
-                          colors: colors,
-                        ),
-                        validator: (value) {
-                          if (_selectedTrack == AcademicTrack.university && (value == null || value.trim().isEmpty)) {
-                            return 'Major / Department is required';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Level & Term Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildFieldLabel('Level', isRequired: true, colors: colors),
-                                const SizedBox(height: 6),
-                                DropdownButtonFormField<String>(
-                                  initialValue: _selectedLevel,
-                                  dropdownColor: cardColor,
-                                  isExpanded: true,
-                                  style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
-                                  decoration: _buildInputDecoration(
-                                    hintText: 'Level',
-                                    prefixIcon: Icons.layers_rounded,
-                                    colors: colors,
-                                  ),
-                                  items: ['1', '2', '3', '4']
-                                      .map((l) => DropdownMenuItem(
-                                            value: l,
-                                            child: Text('Level $l', overflow: TextOverflow.ellipsis),
-                                          ))
-                                      .toList(),
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _selectedLevel = val);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildFieldLabel('Term', isRequired: true, colors: colors),
-                                const SizedBox(height: 6),
-                                DropdownButtonFormField<String>(
-                                  initialValue: _selectedTerm,
-                                  dropdownColor: cardColor,
-                                  isExpanded: true,
-                                  style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
-                                  decoration: _buildInputDecoration(
-                                    hintText: 'Term',
-                                    prefixIcon: Icons.timelapse_rounded,
-                                    colors: colors,
-                                  ),
-                                  items: ['1', '2']
-                                      .map((t) => DropdownMenuItem(
-                                            value: t,
-                                            child: Text('Term $t', overflow: TextOverflow.ellipsis),
-                                          ))
-                                      .toList(),
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _selectedTerm = val);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Target CGPA & Term Start Date Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildFieldLabel('Target CGPA', isRequired: true, colors: colors),
-                                const SizedBox(height: 6),
-                                TextFormField(
-                                  controller: _targetCgpaController,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  style: GoogleFonts.jetBrainsMono(color: colors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
-                                  decoration: _buildInputDecoration(
-                                    hintText: 'e.g. 3.75',
-                                    prefixIcon: Icons.emoji_events_outlined,
-                                    colors: colors,
-                                  ),
-                                  validator: (val) {
-                                    if (val == null || val.trim().isEmpty) return 'Target CGPA is required';
-                                    final n = double.tryParse(val.trim());
-                                    if (n == null || n < 0.0 || n > 4.0) return 'Enter 0.00 - 4.00';
-                                    return null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildFieldLabel('Term Start Date', isRequired: false, colors: colors),
-                                const SizedBox(height: 6),
-                                InkWell(
-                                  onTap: () => _pickTermStartDate(context),
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: colors.recessed,
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: colors.surfaceBorder, width: 0.8),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.calendar_month_outlined, color: colors.primary, size: 18),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            _termStartDate != null
-                                                ? '${_termStartDate!.day}/${_termStartDate!.month}/${_termStartDate!.year}'
-                                                : 'Set Start Date',
-                                            style: GoogleFonts.jetBrainsMono(
-                                              color: _termStartDate != null ? colors.textPrimary : colors.textMuted,
-                                              fontSize: 13,
-                                              fontWeight: _termStartDate != null ? FontWeight.w600 : FontWeight.normal,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        if (_termStartDate != null)
-                                          GestureDetector(
-                                            onTap: () => setState(() => _termStartDate = null),
-                                            child: Icon(Icons.close_rounded, size: 16, color: colors.textMuted),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Semester Lifecycle & Archived Terms Section
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: cardColor,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.surfaceBorder, width: 0.8),
-                        ),
-                        child: Column(
-                          children: [
-                            Material(
-                              color: Colors.transparent,
-                              child: ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: accentColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(Icons.inventory_2_rounded, color: accentColor, size: 20),
-                                ),
-                                title: Text('Archived Semesters', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5)),
-                                subtitle: Text('View past courses, routines & scoped PDF reports', style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 11.5)),
-                                trailing: Icon(Icons.arrow_forward_ios_rounded, color: colors.textMuted, size: 14),
-                                onTap: () {
-                                  SafeHaptics.lightImpact();
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ArchivedTermsScreen()));
-                                },
-                              ),
-                            ),
-                            Divider(color: colors.surfaceBorder, height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Color(0xFFF59E0B), width: 1.2),
-                                  foregroundColor: const Color(0xFFF59E0B),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                onPressed: () => _showArchiveTermModal(context, profile),
-                                icon: const Icon(Icons.archive_rounded, size: 16),
-                                label: Text('Archive Current Term', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                    ] else ...[
-                      // College*
-                      _buildFieldLabel('College / Institution', isRequired: true, colors: colors),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _collegeController,
-                        style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                        decoration: _buildInputDecoration(
-                          hintText: 'Enter college name',
-                          prefixIcon: Icons.account_balance_outlined,
-                          colors: colors,
-                        ),
-                        validator: (value) {
-                          if (_selectedTrack != AcademicTrack.university && (value == null || value.trim().isEmpty)) {
-                            return 'College name is required';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // HSC Batch* & Group* Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildFieldLabel('HSC Batch', isRequired: true, colors: colors),
-                                const SizedBox(height: 6),
-                                DropdownButtonFormField<String>(
-                                  initialValue: _hscBatch,
-                                  dropdownColor: cardColor,
-                                  isExpanded: true,
-                                  style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
-                                  decoration: _buildInputDecoration(
-                                    hintText: 'Batch',
-                                    prefixIcon: Icons.calendar_today_outlined,
-                                    colors: colors,
-                                  ),
-                                  items: _batchOptions
-                                      .map((b) => DropdownMenuItem(
-                                            value: b,
-                                            child: Text('HSC $b', overflow: TextOverflow.ellipsis),
-                                          ))
-                                      .toList(),
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _hscBatch = val);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildFieldLabel('HSC Group / Division', isRequired: true, colors: colors),
-                                const SizedBox(height: 6),
-                                DropdownButtonFormField<String>(
-                                  initialValue: _hscGroup,
-                                  dropdownColor: cardColor,
-                                  isExpanded: true,
-                                  style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
-                                  decoration: _buildInputDecoration(
-                                    hintText: 'Group',
-                                    prefixIcon: Icons.category_outlined,
-                                    colors: colors,
-                                  ),
-                                  items: _groupOptions
-                                      .map((g) => DropdownMenuItem(
-                                            value: g,
-                                            child: Text(g, overflow: TextOverflow.ellipsis),
-                                          ))
-                                      .toList(),
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      setState(() {
-                                        _hscGroup = val;
-                                        final available = GroupConstants.getTargetsForGroup(val);
-                                        if (!available.contains(_primaryTarget)) {
-                                          _primaryTarget = available.first;
-                                        }
-                                      });
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-
-                    // Home District
-                    _buildFieldLabel('Home District', isRequired: false, colors: colors),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _districtController,
-                      style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 14),
-                      decoration: _buildInputDecoration(
-                        hintText: 'e.g., Dhaka, Chattogram',
-                        prefixIcon: Icons.location_on_outlined,
-                        colors: colors,
+                      child: Slider(
+                        value: _dailyFocusGoal.clamp(0.5, 10.0),
+                        min: 0.5,
+                        max: 10.0,
+                        divisions: 19,
+                        onChanged: (val) => setState(() => _dailyFocusGoal = val),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-
-              // 3. Admission Targets Section (Only for Admission Prep track)
-              if (_selectedTrack == AcademicTrack.admission) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20.0),
-                  decoration: BoxDecoration(
-                    color: cardColor,
-                    borderRadius: BorderRadius.circular(20.0),
-                    border: Border.all(color: colors.surfaceBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.stars_rounded, color: accentColor, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Admission Target Goals',
-                            style: GoogleFonts.plusJakartaSans(
-                              color: colors.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Primary Admission Target Goal*
-                      _buildFieldLabel('Admission Target Goal', isRequired: true, colors: colors),
-                      const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: _primaryTarget,
-                        dropdownColor: cardColor,
-                        isExpanded: true,
-                        style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
-                        decoration: _buildInputDecoration(
-                          hintText: 'Select primary target',
-                          prefixIcon: Icons.stars_rounded,
-                          colors: colors,
-                        ),
-                        items: _allTargetOptions
-                            .map((opt) => DropdownMenuItem(
-                                  value: opt,
-                                  child: Text(
-                                    opt,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: _onPrimaryTargetChanged,
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 2nd Admission Target Goal (Optional Dynamic Dropdown with "None")
-                      _buildFieldLabel('2nd Admission Target Goal', isRequired: false, colors: colors),
-                      const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: _secondaryTargetOptions.contains(_secondaryTarget) ? _secondaryTarget : 'None',
-                        dropdownColor: cardColor,
-                        isExpanded: true,
-                        style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
-                        decoration: _buildInputDecoration(
-                          hintText: 'Select secondary target',
-                          prefixIcon: Icons.flag_outlined,
-                          colors: colors,
-                        ),
-                        items: _secondaryTargetOptions
-                            .map((opt) => DropdownMenuItem(
-                                  value: opt,
-                                  child: Text(
-                                    opt,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (val) {
-                          setState(() => _secondaryTarget = val);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // 4. Save Button
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _isSavingProfile ? null : _saveProfile,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.secondary,
-                    foregroundColor: const Color(0xFF171C24),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    elevation: 3,
-                    shadowColor: colors.secondary.withValues(alpha: 0.4),
-                  ),
-                  child: _isSavingProfile
-                      ? const AppPreloader(
-                          size: 20,
-                          strokeWidth: 2,
-                          color: Color(0xFF171C24),
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.check_circle_rounded, size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Save Profile',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF171C24),
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 5. Help & Support Tile
-              Material(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const HelpScreen()),
-                    );
-                  },
-                  splashColor: accentColor.withValues(alpha: 0.15),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: colors.surfaceBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: accentColor.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(Icons.help_outline_rounded, color: accentColor, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Help & Support',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: colors.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Contact support & launch AI tutors',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: colors.textMuted,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded, color: colors.textMuted),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Feature Tours Replay Card
-              _buildFeatureToursCard(cardColor, accentColor),
-
-              // About the Developer Section
-              Padding(
-                padding: const EdgeInsets.only(top: 14.0),
-                child: Container(
-                  padding: const EdgeInsets.all(16.0),
-                  decoration: BoxDecoration(
-                    color: cardColor,
-                    borderRadius: BorderRadius.circular(16.0),
-                    border: Border.all(color: colors.surfaceBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(Icons.code_rounded, color: accentColor, size: 20),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'About the Developer',
-                              style: GoogleFonts.plusJakartaSans(
-                                color: colors.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            RichText(
-                              text: TextSpan(
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: colors.textMuted,
-                                  fontSize: 12,
-                                  height: 1.4,
-                                ),
-                                children: [
-                                  const TextSpan(text: 'Crafted by '),
-                                  TextSpan(
-                                    text: 'Shahriyer Sayem',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      color: colors.secondary,
-                                      fontWeight: FontWeight.w700,
-                                      decoration: TextDecoration.underline,
-                                      decorationColor: colors.secondary.withValues(alpha: 0.6),
-                                    ),
-                                    recognizer: _developerTapRecognizer
-                                      ..onTap = () async {
-                                        final Uri url = Uri.parse('https://being-utso.github.io/');
-                                        if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-                                          await launchUrl(url, mode: LaunchMode.platformDefault);
-                                        }
-                                      },
-                                  ),
-                                  const TextSpan(
-                                    text:
-                                        ' — a distraction-free academic workspace built for university undergraduates, college, and admission students.',
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Support the Project / Donate Section
-              Padding(
-                padding: const EdgeInsets.only(top: 14.0),
-                child: Container(
-                  padding: const EdgeInsets.all(16.0),
-                  decoration: BoxDecoration(
-                    color: cardColor,
-                    borderRadius: BorderRadius.circular(16.0),
-                    border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.25)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.favorite_rounded, color: Color(0xFFF59E0B), size: 16),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Support the Project / Donate',
-                            style: GoogleFonts.plusJakartaSans(
-                              color: colors.textPrimary,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Support continuous app updates, study tools, and server maintenance:',
-                        style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 11.5),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          ElevatedButton.icon(
-                            onPressed: () => _showBkashNagadModal(context),
-                            icon: const Icon(Icons.volunteer_activism_rounded, size: 15, color: Colors.white),
-                            label: const Text(
-                              'Donate via bKash',
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFD82A74),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              elevation: 0,
-                            ),
-                          ),
-                          ElevatedButton.icon(
-                            onPressed: () => _safeLaunchUrl(context, 'https://being-utso.github.io/contact.html'),
-                            icon: const Icon(Icons.coffee_rounded, size: 15, color: Colors.black87),
-                            label: const Text(
-                              'Buy Me a Coffee',
-                              style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFFDD00),
-                              foregroundColor: Colors.black87,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              elevation: 0,
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _safeLaunchUrl(context, 'https://github.com/being-utso'),
-                            icon: Icon(Icons.code_rounded, size: 15, color: colors.secondary),
-                            label: Text(
-                              'GitHub',
-                              style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: colors.secondary.withValues(alpha: 0.4)),
-                              backgroundColor: colors.secondary.withValues(alpha: 0.08),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _safeLaunchUrl(context, AppConstants.privacyPolicyUrl),
-                            icon: Icon(Icons.policy_rounded, size: 15, color: colors.textMuted),
-                            label: Text(
-                              'Privacy Policy',
-                              style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: colors.surfaceBorder),
-                              backgroundColor: colors.recessed,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Task 3: Export Academic Progress Report PDF Button
-              Padding(
-                padding: const EdgeInsets.only(top: 24.0),
-                child: InkWell(
-                  onTap: () => _exportPdfReport(context, ref),
-                  borderRadius: BorderRadius.circular(16.0),
-                  child: Container(
-                    padding: const EdgeInsets.all(16.0),
-                    decoration: BoxDecoration(
-                      color: colors.secondary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(16.0),
-                      border: Border.all(color: colors.secondary.withValues(alpha: 0.4)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.picture_as_pdf_rounded, color: colors.secondary, size: 20),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Export Academic Progress Report (PDF)',
-                          style: TextStyle(
-                            color: colors.secondary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Clean Duplicate Sessions Utility Button
-              Padding(
-                padding: const EdgeInsets.only(top: 14.0),
-                child: InkWell(
-                  onTap: () async {
-                    final uid = _currentUser?.uid;
-                    if (uid == null) return;
-
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        backgroundColor: cardColor,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(color: colors.surfaceBorder),
-                        ),
-                        title: Text('Clean Duplicate Sessions', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.bold)),
-                        content: Text(
-                          'This will inspect all your study and focus sessions, merge multi-device duplicates, and preserve all your completed study time and notes. Proceed?',
-                          style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13.5),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: Text('Cancel', style: GoogleFonts.plusJakartaSans(color: colors.textMuted)),
-                          ),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: colors.primary,
-                              foregroundColor: colors.background,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: Text('Clean Now', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    if (confirm == true) {
-                      if (!context.mounted) return;
-                      final scaffoldMessenger = ScaffoldMessenger.of(context);
-                      scaffoldMessenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('Cleaning duplicate sessions across cloud records...'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-
-                      final removedCount = await purgeHistoricalSessionDuplicates(uid);
-
-                      if (context.mounted) {
-                        scaffoldMessenger.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              removedCount > 0
-                                  ? 'Cleaned up $removedCount duplicate session records successfully!'
-                                  : 'No duplicate sessions found. All records are clean!',
-                            ),
-                            backgroundColor: removedCount > 0 ? const Color(0xFF10B981) : const Color(0xFF3B82F6),
-                          ),
-                        );
-                      }
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(16.0),
-                  child: Container(
-                    padding: const EdgeInsets.all(16.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF3B82F6).withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(16.0),
-                      border: Border.all(color: const Color(0xFF3B82F6).withValues(alpha: 0.35)),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.cleaning_services_rounded, color: Color(0xFF60A5FA), size: 18),
-                        SizedBox(width: 8),
-                        Text(
-                          'Clean Duplicate Sessions',
-                          style: TextStyle(
-                            color: Color(0xFF60A5FA),
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Sign Out Button
-              Padding(
-                padding: const EdgeInsets.only(top: 14.0),
-                child: InkWell(
-                  onTap: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        backgroundColor: cardColor,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(color: colors.surfaceBorder),
-                        ),
-                        title: Text('Sign Out', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontWeight: FontWeight.bold)),
-                        content: Text('Are you sure you want to sign out of your account?', style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13.5)),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: Text('Cancel', style: GoogleFonts.plusJakartaSans(color: colors.textMuted)),
-                          ),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFEF4444),
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: Text('Sign Out', style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    if (confirm == true) {
-                      await ref.read(authServiceProvider).signOut();
-                      if (!context.mounted) return;
-                      Navigator.of(context).popUntil((route) => route.isFirst);
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(16.0),
-                  child: Container(
-                    padding: const EdgeInsets.all(16.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444).withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(16.0),
-                      border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.logout_rounded, color: Color(0xFFEF4444), size: 18),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Sign Out',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: const Color(0xFFEF4444),
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Delete Account Button
-              Padding(
-                padding: const EdgeInsets.only(top: 14.0),
-                child: InkWell(
-                  onTap: () => _handleDeleteAccount(context, ref, profile),
-                  borderRadius: BorderRadius.circular(16.0),
-                  child: Container(
-                    padding: const EdgeInsets.all(16.0),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDC2626).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(16.0),
-                      border: Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.4)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.delete_forever_rounded, color: Color(0xFFEF4444), size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Delete Account & Data',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: const Color(0xFFEF4444),
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 14),
+              // Ambient Audio & Soundscapes card
+              _buildAmbientAudioPreferencesCard(colors),
             ],
           ),
         ),
+        _buildFeatureToursCard(colors.surface, colors.secondary),
+      ],
+    );
+  }
+
+  Widget _buildAccountSyncSecurityCard(
+    ChondrobinduThemeColors colors,
+    bool isDark,
+    UserProfile profile,
+  ) {
+    final innerBg = isDark ? const Color(0xFF171C24) : colors.recessed;
+    final emerald = isDark ? const Color(0xFF4ADE80) : const Color(0xFF3B7A57);
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
       ),
-    ),
-  ),
-),
-);
-}
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.security_rounded, color: colors.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Account, Cloud Sync & Security',
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Manage cloud synchronization, session hygiene, support, and active scholar credentials.',
+            style: GoogleFonts.plusJakartaSans(
+              color: colors.textMuted,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Cloud Relay Indicator Panel
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: innerBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.surfaceBorder, width: 1),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: emerald.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: emerald.withValues(alpha: 0.35)),
+                  ),
+                  child: Icon(Icons.cloud_done_rounded, color: emerald, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Firestore Cloud Relay: Active & Verified',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'UID: ${profile.uid.isNotEmpty ? profile.uid : (_currentUser?.uid ?? 'local-session')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.textMuted,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Utility action row
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpScreen()));
+                },
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: innerBg,
+                  foregroundColor: colors.textPrimary,
+                  side: BorderSide(color: colors.surfaceBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: Icon(Icons.help_outline_rounded, size: 16, color: colors.primary),
+                label: Text(
+                  'Help & Support',
+                  style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _showBkashNagadModal(context),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: innerBg,
+                  foregroundColor: colors.textPrimary,
+                  side: BorderSide(color: colors.surfaceBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: Icon(Icons.favorite_outline_rounded, size: 16, color: colors.secondary),
+                label: Text(
+                  'Support Developer',
+                  style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final uid = _currentUser?.uid;
+                  if (uid == null) return;
+                  final scaffoldMessenger = ScaffoldMessenger.of(context);
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: colors.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: colors.surfaceBorder),
+                      ),
+                      title: Text(
+                        'Clean Duplicate Sessions',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      content: Text(
+                        'This will inspect all your study and focus sessions, merge multi-device duplicates, and preserve all your completed study time and notes. Proceed?',
+                        style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13.5),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.background,
+                          ),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Clean Now'),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (confirm == true) {
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Cleaning duplicate sessions across cloud records...'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                    final removedCount = await purgeHistoricalSessionDuplicates(uid);
+                    if (context.mounted) {
+                      scaffoldMessenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            removedCount > 0
+                                ? 'Successfully cleaned $removedCount duplicate session records!'
+                                : 'Your cloud study history is already clean — 0 duplicates found.',
+                          ),
+                          backgroundColor: emerald,
+                        ),
+                      );
+                    }
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: innerBg,
+                  foregroundColor: colors.textPrimary,
+                  side: BorderSide(color: colors.surfaceBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: Icon(Icons.cleaning_services_rounded, size: 16, color: colors.primary),
+                label: Text(
+                  'Clean Duplicate Sessions',
+                  style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Divider(color: colors.surfaceBorder, height: 1),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 460;
+              final deleteBtn = OutlinedButton.icon(
+                onPressed: () => _handleDeleteAccount(context, ref, profile),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                  foregroundColor: const Color(0xFFEF4444),
+                  side: BorderSide(color: const Color(0xFFEF4444).withValues(alpha: 0.35)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.delete_forever_rounded, size: 18),
+                label: Text(
+                  'Delete Account',
+                  style: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              );
+
+              final signOutBtn = ElevatedButton.icon(
+                onPressed: () async {
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: colors.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: colors.surfaceBorder),
+                      ),
+                      title: Text(
+                        'Sign Out',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      content: Text(
+                        'Are you sure you want to sign out of Chondrobindu?',
+                        style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13.5),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFB84A39),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Sign Out'),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (confirm == true) {
+                    await ref.read(authServiceProvider).signOut();
+                    if (!context.mounted) return;
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFB84A39),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.logout_rounded, size: 18),
+                label: Text(
+                  'Sign Out of Chondrobindu',
+                  style: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              );
+
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    signOutBtn,
+                    const SizedBox(height: 10),
+                    deleteBtn,
+                  ],
+                );
+              }
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  deleteBtn,
+                  signOutBtn,
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineInputField({
+    required String label,
+    required TextEditingController controller,
+    required ChondrobinduThemeColors colors,
+    required Color surfaceColor,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.jetBrainsMono(
+            color: colors.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 5),
+        TextFormField(
+          controller: controller,
+          style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: surfaceColor,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.surfaceBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.surfaceBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.primary, width: 1.4),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInlineDropdownField({
+    required String label,
+    required String value,
+    required List<String> items,
+    required ChondrobinduThemeColors colors,
+    required Color surfaceColor,
+    required ValueChanged<String?> onChanged,
+  }) {
+    final safeValue = items.contains(value) ? value : items.first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.jetBrainsMono(
+            color: colors.textMuted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 5),
+        DropdownButtonFormField<String>(
+          initialValue: safeValue,
+          dropdownColor: colors.surface,
+          isExpanded: true,
+          style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: surfaceColor,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.surfaceBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: colors.surfaceBorder),
+            ),
+          ),
+          items: items.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showEditProfileDialog(
+    BuildContext context,
+    UserProfile profile,
+    ChondrobinduThemeColors colors,
+  ) async {
+    final isUni = _selectedTrack == AcademicTrack.university;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setModalState) => AlertDialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: colors.surfaceBorder),
+          ),
+          title: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Edit Academic Profile',
+                style: GoogleFonts.plusJakartaSans(
+                  color: colors.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              IconButton(
+                icon: Icon(Icons.close_rounded, color: colors.textMuted, size: 20),
+                onPressed: () => Navigator.pop(ctx),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildInlineInputField(
+                    label: 'Full Name',
+                    controller: _fullNameController,
+                    colors: colors,
+                    surfaceColor: colors.recessed,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildInlineInputField(
+                          label: 'Nickname',
+                          controller: _nicknameController,
+                          colors: colors,
+                          surfaceColor: colors.recessed,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildInlineInputField(
+                          label: 'Username',
+                          controller: _usernameController,
+                          colors: colors,
+                          surfaceColor: colors.recessed,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildInlineInputField(
+                          label: 'Phone',
+                          controller: _phoneController,
+                          colors: colors,
+                          surfaceColor: colors.recessed,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildInlineInputField(
+                          label: 'Home District',
+                          controller: _districtController,
+                          colors: colors,
+                          surfaceColor: colors.recessed,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Divider(color: colors.surfaceBorder, height: 1),
+                  const SizedBox(height: 14),
+                  if (isUni) ...[
+                    _buildInlineInputField(
+                      label: 'University / Institution',
+                      controller: _universityController,
+                      colors: colors,
+                      surfaceColor: colors.recessed,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildInlineInputField(
+                      label: 'Department / Major',
+                      controller: _majorController,
+                      colors: colors,
+                      surfaceColor: colors.recessed,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'Level',
+                            value: _selectedLevel,
+                            items: const ['1', '2', '3', '4'],
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => _selectedLevel = v);
+                                setState(() => _selectedLevel = v);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildInlineDropdownField(
+                            label: 'Term',
+                            value: _selectedTerm,
+                            items: const ['1', '2'],
+                            colors: colors,
+                            surfaceColor: colors.recessed,
+                            onChanged: (v) {
+                              if (v != null) {
+                                setModalState(() => _selectedTerm = v);
+                                setState(() => _selectedTerm = v);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    _buildInlineInputField(
+                      label: 'College / Institution',
+                      controller: _collegeController,
+                      colors: colors,
+                      surfaceColor: colors.recessed,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: colors.background,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await _saveProfile();
+              },
+              child: Text(
+                'Save Profile',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildDeletionWarningPoint(String text, ChondrobinduThemeColors colors) {
     return Padding(
@@ -2494,97 +3594,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  /// Helper widget to build field labels with required (*) indicators
-  Widget _buildFieldLabel(String label, {required bool isRequired, ChondrobinduThemeColors? colors}) {
-    final effectiveColors = colors ?? AppColors.of(context);
-    return Row(
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            color: effectiveColors.textMuted,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        if (isRequired) ...[
-          const SizedBox(width: 4),
-          Text(
-            '*',
-            style: GoogleFonts.plusJakartaSans(
-              color: effectiveColors.secondary,
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  /// Live global stats overview row (Study Time, Streak, Exams Logged)
-  Widget _buildProfileStatsRow(
-    Color cardColor,
-    Color accentColor,
-    int totalFocusMinutes,
-    int streak,
-    int completedExamsCount, {
-    ChondrobinduThemeColors? colors,
-  }) {
-    final effectiveColors = colors ?? AppColors.of(context);
-    final hours = (totalFocusMinutes / 60).toStringAsFixed(1);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: effectiveColors.surfaceBorder, width: 0.8),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildStatItem('Total Study', '${hours}h', Icons.timer_outlined, accentColor, colors: effectiveColors),
-          Container(width: 1, height: 30, color: effectiveColors.surfaceBorder),
-          _buildStatItem('Streak', '$streak Days', Icons.local_fire_department_rounded, effectiveColors.secondary, colors: effectiveColors),
-          Container(width: 1, height: 30, color: effectiveColors.surfaceBorder),
-          _buildStatItem('Exams Logged', '$completedExamsCount', Icons.assignment_turned_in_outlined, effectiveColors.success, colors: effectiveColors),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatItem(String label, String value, IconData icon, Color color, {ChondrobinduThemeColors? colors}) {
-    final effectiveColors = colors ?? AppColors.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 4),
-            Text(
-              value,
-              style: GoogleFonts.jetBrainsMono(
-                color: effectiveColors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            color: effectiveColors.textMuted,
-            fontSize: 11,
-          ),
-        ),
-      ],
-    );
-  }
-
   void _showBkashNagadModal(BuildContext context) {
     const bkashNumber = AppConstants.donationBkashNumber;
     final colors = AppColors.of(context);
@@ -2680,53 +3689,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             },
           ),
         ],
-      ),
-    );
-  }
-
-  /// Helper method for unified input decoration
-  InputDecoration _buildInputDecoration({
-    required String hintText,
-    required IconData prefixIcon,
-    bool isReadOnly = false,
-    ChondrobinduThemeColors? colors,
-  }) {
-    final effectiveColors = colors ?? AppColors.of(context);
-    return InputDecoration(
-      hintText: hintText,
-      hintStyle: GoogleFonts.plusJakartaSans(color: effectiveColors.textMuted, fontSize: 13),
-      filled: true,
-      fillColor: isReadOnly ? effectiveColors.recessed.withValues(alpha: 0.5) : effectiveColors.recessed,
-      prefixIcon: Icon(prefixIcon, color: isReadOnly ? effectiveColors.textMuted : effectiveColors.primary, size: 18),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(
-          color: isReadOnly ? effectiveColors.surfaceBorder.withValues(alpha: 0.5) : effectiveColors.surfaceBorder,
-          width: 0.8,
-        ),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(
-          color: isReadOnly ? effectiveColors.surfaceBorder.withValues(alpha: 0.5) : effectiveColors.surfaceBorder,
-          width: 0.8,
-        ),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(
-          color: isReadOnly ? effectiveColors.surfaceBorder : effectiveColors.primary,
-          width: 1.2,
-        ),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
       ),
     );
   }
@@ -2944,39 +3906,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: accentColor.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(Icons.explore_rounded, color: accentColor, size: 20),
                     ),
-                    child: Icon(Icons.explore_rounded, color: accentColor, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Feature Tours',
-                        style: GoogleFonts.plusJakartaSans(
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Feature Tours',
+                            style: GoogleFonts.plusJakartaSans(
+                              color: colors.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Replay interactive guided walkthroughs',
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 2,
+                            style: GoogleFonts.plusJakartaSans(
+                              color: colors.textMuted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Replay interactive guided walkthroughs',
-                        style: GoogleFonts.plusJakartaSans(
-                          color: colors.textMuted,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
               TextButton(
                 onPressed: () async {
