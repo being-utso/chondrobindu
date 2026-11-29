@@ -212,12 +212,22 @@ void main() {
       await tester.tap(find.text('Tanvir Hossain'));
       await tester.pumpAndSettle();
 
-      // Popup menu items
+      // Popup menu items (Academic Journal removed)
       expect(find.text('student@chondrobindu.edu'), findsOneWidget);
+      expect(find.text('Academic Journal'), findsNothing);
       expect(find.text('Profile & Preferences'), findsOneWidget);
       expect(find.text('Help & Support'), findsOneWidget);
       expect(find.text('About Developer'), findsOneWidget);
       expect(find.text('Sign Out'), findsOneWidget);
+
+      // Tap About Developer -> custom Stitch dialog
+      await tester.tap(find.text('About Developer'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('v1.0.0'), findsOneWidget);
+      expect(find.text('Shahriyer Sayem (Utso)'), findsOneWidget);
+      expect(find.text('Dept. of Electrical & Electronic Engineering, BUET'), findsOneWidget);
+      expect(find.text('Open Source Licenses'), findsOneWidget);
     });
   });
 

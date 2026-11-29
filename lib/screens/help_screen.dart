@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_config.dart';
 import '../core/constants/app_constants.dart';
+import '../core/theme/app_colors.dart';
 import '../providers/user_profile_provider.dart';
 
 /// Help & Support Screen with Material 3 Dark Contact Form.
@@ -263,9 +264,9 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const backgroundColor = Color(0xFF110D0C);
-    const cardColor = Color(0xFF241C1A);
-    const accentColor = Color(0xFFF2B78A);
+    final colors = AppColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final recessedInput = isDark ? const Color(0xFF1B222C) : colors.recessed;
 
     final dynamicLabel = _getDynamicLabel(_contactMethod);
     final dynamicKeyboard = _getDynamicKeyboardType(_contactMethod);
@@ -273,671 +274,539 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
     final dynamicHint = _getDynamicHint(_contactMethod);
 
     return Scaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor: colors.background,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        backgroundColor: colors.surface,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: colors.textPrimary, size: 19),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           'Help & Support',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
+          style: GoogleFonts.plusJakartaSans(
+            color: colors.textPrimary,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
           ),
         ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: colors.surfaceBorder),
+        ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.support_agent_rounded, color: accentColor, size: 24),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Contact Support',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'We usually reply within 24 hours',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade400,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isDesktop = constraints.maxWidth >= 880;
+          return SingleChildScrollView(
+            padding: EdgeInsets.symmetric(
+              horizontal: isDesktop ? 32 : 16,
+              vertical: isDesktop ? 28 : 16,
             ),
-            const SizedBox(height: 20),
-
-            // Form Card
-            Container(
-              padding: const EdgeInsets.all(20.0),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(20.0),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-              ),
-              child: Form(
-                key: _formKey,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Full Name Field
+                    // Stitch Kicker + Title
                     Text(
-                      'Full Name',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade300,
-                        fontSize: 13,
+                      'CHON-SUPPORT // DIRECT DISPATCH & KNOWLEDGE CENTER',
+                      style: GoogleFonts.jetBrainsMono(
+                        color: colors.textMuted,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
+                        letterSpacing: 0.7,
                       ),
                     ),
                     const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _nameController,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF170F0D),
-                        hintText: 'Enter your name',
-                        hintStyle: TextStyle(color: Colors.blueGrey.shade500),
-                        prefixIcon: const Icon(Icons.person_outline_rounded, color: Color(0xFFABA093), size: 20),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: accentColor),
-                        ),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your name';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Preferred Contact Method Dropdown
                     Text(
-                      'Preferred Contact Method',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade300,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                      'Help Center & Support',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textPrimary,
+                        fontSize: isDesktop ? 28 : 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: _contactMethod,
-                      dropdownColor: cardColor,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF170F0D),
-                        prefixIcon: const Icon(Icons.contact_phone_outlined, color: Color(0xFFABA093), size: 20),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: accentColor),
-                        ),
-                      ),
-                      items: _contactMethods.map((method) {
-                        return DropdownMenuItem<String>(
-                          value: method,
-                          child: Text(method, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (newVal) {
-                        if (newVal != null && newVal != _contactMethod) {
-                          setState(() {
-                            _contactMethod = newVal;
-                            _contactDetailController.text = _getDefaultValueForMethod(newVal);
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Dynamic Input Field
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          dynamicLabel,
-                          style: TextStyle(
-                            color: Colors.blueGrey.shade300,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'Auto-filled',
-                          style: TextStyle(
-                            color: accentColor.withValues(alpha: 0.8),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      key: ValueKey('input_field_$_contactMethod'),
-                      controller: _contactDetailController,
-                      keyboardType: dynamicKeyboard,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF170F0D),
-                        hintText: dynamicHint,
-                        hintStyle: TextStyle(color: Colors.blueGrey.shade500),
-                        prefixIcon: Icon(dynamicIcon, color: const Color(0xFFABA093), size: 20),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: accentColor),
-                        ),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your $dynamicLabel';
-                        }
-                        if (_contactMethod == 'Mail' && !value.contains('@')) {
-                          return 'Please enter a valid email address';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Reason Dropdown
+                    const SizedBox(height: 4),
                     Text(
-                      'Reason for Reaching Out',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade300,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                      'Submit bug reports, syllabus queries, or feature ideas directly to the developer.',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textMuted,
+                        fontSize: 13.5,
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: _reason,
-                      dropdownColor: cardColor,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF170F0D),
-                        prefixIcon: const Icon(Icons.help_outline_rounded, color: Color(0xFFABA093), size: 20),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: accentColor),
-                        ),
-                      ),
-                      items: _reasons.map((reason) {
-                        return DropdownMenuItem<String>(
-                          value: reason,
-                          child: Text(reason, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) setState(() => _reason = val);
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Message Field
-                    Text(
-                      'Your Message',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade300,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _messageController,
-                      maxLines: 4,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: const Color(0xFF170F0D),
-                        hintText: 'Describe your query or suggestion in detail...',
-                        hintStyle: TextStyle(color: Colors.blueGrey.shade500),
-                        contentPadding: const EdgeInsets.all(16),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: accentColor),
-                        ),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your message';
-                        }
-                        return null;
-                      },
                     ),
                     const SizedBox(height: 20),
 
-                    // Send Button
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _isSubmitting ? null : _handleSendMessage,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: accentColor,
-                          foregroundColor: const Color(0xFF140F0E),
-                          disabledBackgroundColor: accentColor.withValues(alpha: 0.5),
-                          disabledForegroundColor: const Color(0xFF140F0E).withValues(alpha: 0.5),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                    if (isDesktop)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 7,
+                            child: _buildContactFormCard(
+                              colors: colors,
+                              isDark: isDark,
+                              recessedInput: recessedInput,
+                              dynamicLabel: dynamicLabel,
+                              dynamicKeyboard: dynamicKeyboard,
+                              dynamicIcon: dynamicIcon,
+                              dynamicHint: dynamicHint,
+                            ),
                           ),
-                          elevation: 2,
-                        ),
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF140F0E)),
-                                ),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.send_rounded, size: 18),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Send Message',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          const SizedBox(width: 24),
+                          Expanded(
+                            flex: 5,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildAITutorsSection(colors),
+                                const SizedBox(height: 20),
+                                _buildDeveloperAndDonateSection(colors, isDark),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildContactFormCard(
+                            colors: colors,
+                            isDark: isDark,
+                            recessedInput: recessedInput,
+                            dynamicLabel: dynamicLabel,
+                            dynamicKeyboard: dynamicKeyboard,
+                            dynamicIcon: dynamicIcon,
+                            dynamicHint: dynamicHint,
+                          ),
+                          const SizedBox(height: 20),
+                          _buildAITutorsSection(colors),
+                          const SizedBox(height: 20),
+                          _buildDeveloperAndDonateSection(colors, isDark),
+                        ],
                       ),
-                    ),
+                    const SizedBox(height: 36),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 32),
+          );
+        },
+      ),
+    );
+  }
 
-            // Quick AI Tutors Section
+  Widget _buildContactFormCard({
+    required ChondrobinduThemeColors colors,
+    required bool isDark,
+    required Color recessedInput,
+    required String dynamicLabel,
+    required TextInputType dynamicKeyboard,
+    required IconData dynamicIcon,
+    required String dynamicHint,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFA78BFA).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
+                    color: colors.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFFA78BFA), size: 22),
+                  child: Icon(Icons.support_agent_rounded, color: colors.primary, size: 22),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Quick AI Tutors',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Direct Dispatch',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    Text(
-                      'Instant problem solving & concept explanation',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade400,
-                        fontSize: 12.5,
+                      Text(
+                        'We usually reply within 24 hours',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textMuted,
+                          fontSize: 12,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
+            ),
+            const SizedBox(height: 20),
+
+            _buildFieldTitle('Your Name', colors),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _nameController,
+              style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
+              decoration: _stitchInputDecoration(
+                hintText: 'Enter your name',
+                prefixIcon: Icons.person_outline_rounded,
+                colors: colors,
+                recessedInput: recessedInput,
+              ),
             ),
             const SizedBox(height: 16),
 
-            // AI Tutors Cards Grid
-            GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 2.2,
-              children: [
-                _buildAITutorCard(
-                  name: 'Gemini AI',
-                  subtitle: 'Google Workspace',
-                  icon: Icons.auto_awesome,
-                  color: const Color(0xFFF2B78A),
-                  url: 'https://gemini.google.com',
-                ),
-                _buildAITutorCard(
-                  name: 'ChatGPT',
-                  subtitle: 'OpenAI GPT-4o',
-                  icon: Icons.chat_bubble_outline_rounded,
-                  color: const Color(0xFF34D399),
-                  url: 'https://chatgpt.com',
-                ),
-                _buildAITutorCard(
-                  name: 'Claude AI',
-                  subtitle: 'Anthropic Sonnet',
-                  icon: Icons.psychology_outlined,
-                  color: const Color(0xFFF97316),
-                  url: 'https://claude.ai',
-                ),
-                _buildAITutorCard(
-                  name: 'Perplexity',
-                  subtitle: 'Realtime Research',
-                  icon: Icons.search_rounded,
-                  color: const Color(0xFFA78BFA),
-                  url: 'https://perplexity.ai',
-                ),
-              ],
-            ),
-            const SizedBox(height: 28),
-
-            // About the Developer Section
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF241C1A),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFF2B78A).withValues(alpha: 0.25)),
+            _buildFieldTitle('Preferred Contact Method', colors),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: _contactMethod,
+              dropdownColor: colors.surface,
+              isExpanded: true,
+              style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
+              decoration: _stitchInputDecoration(
+                hintText: 'Select method',
+                prefixIcon: Icons.contact_mail_outlined,
+                colors: colors,
+                recessedInput: recessedInput,
               ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF2B78A).withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.code_rounded, color: Color(0xFFF2B78A), size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'About the Developer',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        RichText(
-                          text: TextSpan(
-                            style: GoogleFonts.plusJakartaSans(
-                              color: const Color(0xFFABA093),
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
-                            children: [
-                              const TextSpan(text: 'Crafted by '),
-                              TextSpan(
-                                text: 'Shahriyer Sayem',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: const Color(0xFFF2B78A),
-                                  fontWeight: FontWeight.w700,
-                                  decoration: TextDecoration.underline,
-                                  decorationColor: const Color(0xFFF2B78A).withValues(alpha: 0.6),
-                                ),
-                                recognizer: _devRecognizer,
-                              ),
-                              const TextSpan(
-                                text:
-                                    ' — a distraction-free academic workspace built for university engineering undergraduates, college, and admission students.',
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              items: _contactMethods
+                  .map((m) => DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() {
+                    _contactMethod = val;
+                    _contactDetailController.text = _getDefaultValueForMethod(val);
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+
+            _buildFieldTitle(dynamicLabel, colors),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _contactDetailController,
+              keyboardType: dynamicKeyboard,
+              style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
+              decoration: _stitchInputDecoration(
+                hintText: dynamicHint,
+                prefixIcon: dynamicIcon,
+                colors: colors,
+                recessedInput: recessedInput,
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            _buildFieldTitle('Reason for Contact', colors),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: _reason,
+              dropdownColor: colors.surface,
+              isExpanded: true,
+              style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
+              decoration: _stitchInputDecoration(
+                hintText: 'Select reason',
+                prefixIcon: Icons.category_outlined,
+                colors: colors,
+                recessedInput: recessedInput,
+              ),
+              items: _reasons
+                  .map((r) => DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) setState(() => _reason = val);
+              },
+            ),
+            const SizedBox(height: 16),
+
+            _buildFieldTitle('Message / Details', colors),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _messageController,
+              maxLines: 5,
+              style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13.5),
+              decoration: _stitchInputDecoration(
+                hintText: 'Describe your query, bug, or feature idea in detail...',
+                prefixIcon: Icons.edit_note_rounded,
+                colors: colors,
+                recessedInput: recessedInput,
+                alignTop: true,
               ),
             ),
             const SizedBox(height: 20),
 
-            // Task 2: Support the Project / Donate Section
-            Container(
+            SizedBox(
               width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF241C1A),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.25)),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.04),
-                    blurRadius: 16,
-                    spreadRadius: 1,
+              height: 46,
+              child: ElevatedButton.icon(
+                onPressed: _isSubmitting ? null : _handleSendMessage,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: colors.primary,
+                  foregroundColor: isDark ? const Color(0xFF171C24) : const Color(0xFFF7F5F0),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: _isSubmitting
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: isDark ? const Color(0xFF171C24) : const Color(0xFFF7F5F0),
+                        ),
+                      )
+                    : const Icon(Icons.send_rounded, size: 18),
+                label: Text(
+                  _isSubmitting ? 'Sending...' : 'Send Message',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.favorite_rounded, color: Color(0xFFF59E0B), size: 18),
-                      ),
-                      const SizedBox(width: 10),
-                      const Text(
-                        'Support the Project / Donate',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Chondrobindu is 100% free & ad-free for students. You can support continuous maintenance, new features, and server costs:',
-                    style: TextStyle(
-                      color: Colors.blueGrey.shade300,
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Donation Action Buttons Row
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      // bKash Button
-                      ElevatedButton.icon(
-                        onPressed: () => _showBkashNagadDialog(context),
-                        icon: const Icon(Icons.volunteer_activism_rounded, size: 16, color: Colors.white),
-                        label: const Text(
-                          'Donate via bKash',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFD82A74),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          elevation: 0,
-                        ),
-                      ),
-
-                      // Buy Me A Coffee Button
-                      ElevatedButton.icon(
-                        onPressed: () => _launchUrl('https://being-utso.github.io/contact.html'),
-                        icon: const Icon(Icons.coffee_rounded, size: 16, color: Colors.black87),
-                        label: const Text(
-                          'Buy Me a Coffee',
-                          style: TextStyle(
-                            color: Colors.black87,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFFDD00),
-                          foregroundColor: Colors.black87,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          elevation: 0,
-                        ),
-                      ),
-
-                      // GitHub Profile Link
-                      OutlinedButton.icon(
-                        onPressed: () => _launchUrl('https://github.com/being-utso'),
-                        icon: const Icon(Icons.code_rounded, size: 16, color: Color(0xFFF2B78A)),
-                        label: const Text(
-                          'GitHub',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: const Color(0xFFF2B78A).withValues(alpha: 0.4)),
-                          backgroundColor: const Color(0xFFF2B78A).withValues(alpha: 0.08),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-
-                      // Privacy Policy Link
-                      OutlinedButton.icon(
-                        onPressed: () => _launchUrl(AppConstants.privacyPolicyUrl),
-                        icon: const Icon(Icons.policy_rounded, size: 16, color: Colors.blueGrey),
-                        label: const Text(
-                          'Privacy Policy',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: Colors.blueGrey.withValues(alpha: 0.4)),
-                          backgroundColor: Colors.blueGrey.withValues(alpha: 0.08),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
-            const SizedBox(height: 40),
           ],
         ),
       ),
     );
   }
 
+  Widget _buildFieldTitle(String label, ChondrobinduThemeColors colors) {
+    return Text(
+      label.toUpperCase(),
+      style: GoogleFonts.jetBrainsMono(
+        color: colors.textMuted,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.7,
+      ),
+    );
+  }
+
+  InputDecoration _stitchInputDecoration({
+    required String hintText,
+    required IconData prefixIcon,
+    required ChondrobinduThemeColors colors,
+    required Color recessedInput,
+    bool alignTop = false,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13),
+      filled: true,
+      fillColor: recessedInput,
+      prefixIcon: alignTop
+          ? Padding(
+              padding: const EdgeInsets.only(bottom: 72),
+              child: Icon(prefixIcon, color: colors.primary, size: 18),
+            )
+          : Icon(prefixIcon, color: colors.primary, size: 18),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: colors.surfaceBorder, width: 1),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: colors.surfaceBorder, width: 1),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: colors.primary, width: 1.4),
+      ),
+    );
+  }
+
+  Widget _buildAITutorsSection(ChondrobinduThemeColors colors) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, color: colors.secondary, size: 19),
+              const SizedBox(width: 8),
+              Text(
+                'AI Study Tutors',
+                style: GoogleFonts.plusJakartaSans(
+                  color: colors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Quick-launch external AI assistants for concept clarification.',
+            style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 12),
+          ),
+          const SizedBox(height: 14),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 2.35,
+            children: [
+              _buildAITutorCard(
+                name: 'Gemini',
+                subtitle: 'Google Workspace',
+                icon: Icons.auto_awesome_rounded,
+                color: colors.primary,
+                url: 'https://gemini.google.com',
+                colors: colors,
+              ),
+              _buildAITutorCard(
+                name: 'ChatGPT',
+                subtitle: 'OpenAI GPT-4o',
+                icon: Icons.bolt_rounded,
+                color: colors.success,
+                url: 'https://chat.openai.com',
+                colors: colors,
+              ),
+              _buildAITutorCard(
+                name: 'Claude',
+                subtitle: 'Anthropic Sonnet',
+                icon: Icons.psychology_rounded,
+                color: colors.secondary,
+                url: 'https://claude.ai',
+                colors: colors,
+              ),
+              _buildAITutorCard(
+                name: 'Perplexity',
+                subtitle: 'Realtime Research',
+                icon: Icons.travel_explore_rounded,
+                color: colors.primary,
+                url: 'https://www.perplexity.ai',
+                colors: colors,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeveloperAndDonateSection(ChondrobinduThemeColors colors, bool isDark) {
+    final innerBg = isDark ? const Color(0xFF1B222C) : colors.recessed;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.surfaceBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'DEVELOPER & COMMUNITY',
+            style: GoogleFonts.jetBrainsMono(
+              color: colors.secondary,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 10),
+          RichText(
+            text: TextSpan(
+              style: GoogleFonts.plusJakartaSans(
+                color: colors.textMuted,
+                fontSize: 13,
+                height: 1.45,
+              ),
+              children: [
+                const TextSpan(text: 'Crafted by '),
+                TextSpan(
+                  text: 'Shahriyer Sayem (Utso)',
+                  recognizer: _devRecognizer,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+                const TextSpan(text: ' — Dept. of EEE, BUET.'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ActionChip(
+                avatar: Icon(Icons.language_rounded, size: 15, color: colors.primary),
+                label: Text('Website', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 12)),
+                backgroundColor: innerBg,
+                side: BorderSide(color: colors.surfaceBorder),
+                onPressed: () => _launchUrl('https://being-utso.github.io/'),
+              ),
+              ActionChip(
+                avatar: Icon(Icons.volunteer_activism_rounded, size: 15, color: colors.secondary),
+                label: Text('Support via bKash', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 12)),
+                backgroundColor: innerBg,
+                side: BorderSide(color: colors.surfaceBorder),
+                onPressed: () => _showBkashNagadDialog(context),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showBkashNagadDialog(BuildContext context) {
     const bkashNumber = AppConstants.donationBkashNumber;
+    final colors = AppColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF241C1A),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.surfaceBorder, width: 1),
+        ),
+        title: Row(
           children: [
-            Icon(Icons.volunteer_activism_rounded, color: Color(0xFFEC4899), size: 22),
-            SizedBox(width: 10),
+            Icon(Icons.volunteer_activism_rounded, color: colors.secondary, size: 22),
+            const SizedBox(width: 10),
             Text(
               'Donate via bKash',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+              style: GoogleFonts.plusJakartaSans(
+                color: colors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
         ),
@@ -945,25 +814,27 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'You can send your support directly via Send Money (Personal):',
-              style: TextStyle(color: Colors.blueGrey, fontSize: 12.5),
+              style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 12.5),
             ),
             const SizedBox(height: 14),
-
-            // bKash Box
             _buildDonationNumberTile(
               label: 'bKash Personal',
               number: bkashNumber,
               color: const Color(0xFFD82A74),
               ctx: ctx,
+              colors: colors,
+              isDark: isDark,
             ),
-
-            
             const SizedBox(height: 12),
             Text(
-              'Thank you so much for supporting Chondrobindu for Bangladeshi candidates! ❤️',
-              style: TextStyle(color: Colors.blueGrey.shade400, fontSize: 11.5, fontStyle: FontStyle.italic),
+              'Thank you for supporting Chondrobindu!',
+              style: GoogleFonts.plusJakartaSans(
+                color: colors.textMuted,
+                fontSize: 11.5,
+                fontStyle: FontStyle.italic,
+              ),
             ),
           ],
         ),
@@ -971,11 +842,11 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFF2B78A),
-              foregroundColor: const Color(0xFF140F0E),
+              backgroundColor: colors.primary,
+              foregroundColor: isDark ? const Color(0xFF171C24) : const Color(0xFFF7F5F0),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            child: const Text('Close', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: Text('Close', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -987,13 +858,16 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
     required String number,
     required Color color,
     required BuildContext ctx,
+    required ChondrobinduThemeColors colors,
+    required bool isDark,
   }) {
+    final innerBg = isDark ? const Color(0xFF1B222C) : colors.recessed;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF170F0D),
+        color: innerBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1003,23 +877,28 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
             children: [
               Text(
                 label,
-                style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold),
+                style: GoogleFonts.plusJakartaSans(color: color, fontSize: 11, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 2),
               Text(
                 number,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                style: GoogleFonts.jetBrainsMono(
+                  color: colors.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
               ),
             ],
           ),
           IconButton(
-            icon: const Icon(Icons.copy_rounded, color: Color(0xFFF2B78A), size: 18),
+            icon: Icon(Icons.copy_rounded, color: colors.primary, size: 18),
             tooltip: 'Copy Number',
             onPressed: () {
               Clipboard.setData(ClipboardData(text: number));
               ScaffoldMessenger.of(ctx).showSnackBar(
                 SnackBar(
-                  backgroundColor: const Color(0xFF10B981),
+                  backgroundColor: colors.success,
                   behavior: SnackBarBehavior.floating,
                   content: Text('Copied $label number to clipboard!'),
                 ),
@@ -1037,10 +916,11 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
     required IconData icon,
     required Color color,
     required String url,
+    required ChondrobinduThemeColors colors,
   }) {
     return Material(
-      color: const Color(0xFF241C1A),
-      borderRadius: BorderRadius.circular(16),
+      color: colors.recessed,
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _launchUrl(url),
@@ -1048,18 +928,18 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.surfaceBorder, width: 1),
           ),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(icon, color: color, size: 20),
+                child: Icon(icon, color: color, size: 18),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1069,19 +949,19 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textPrimary,
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       subtitle,
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade400,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textMuted,
                         fontSize: 10.5,
                       ),
                       maxLines: 1,
@@ -1090,7 +970,7 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                   ],
                 ),
               ),
-              Icon(Icons.open_in_new_rounded, color: Colors.blueGrey.shade500, size: 14),
+              Icon(Icons.open_in_new_rounded, color: colors.textMuted, size: 14),
             ],
           ),
         ),

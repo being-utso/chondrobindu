@@ -699,28 +699,13 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
         if (value == 'settings') {
           SafeHaptics.selectionClick();
           Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
-        } else if (value == 'journal') {
-          SafeHaptics.selectionClick();
-          _selectTab(4);
         } else if (value == 'help') {
           SafeHaptics.selectionClick();
           Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpScreen()));
         } else if (value == 'about') {
           SafeHaptics.selectionClick();
           if (context.mounted) {
-            showAboutDialog(
-              context: context,
-              applicationName: 'Chondrobindu',
-              applicationVersion: '1.0.0',
-              applicationLegalese: '© 2026 Chondrobindu.\nDeveloped by Shahriyer Sayem (Utso).',
-              children: [
-                const SizedBox(height: 12),
-                Text(
-                  'Chondrobindu is an all-in-one academic planner, syllabus manager, and focus companion crafted for university and college students.',
-                  style: GoogleFonts.plusJakartaSans(fontSize: 13, color: colors.textMuted),
-                ),
-              ],
-            );
+            _showAboutDeveloperDialog(context, colors);
           }
         } else if (value == 'sign_out') {
           SafeHaptics.mediumImpact();
@@ -812,23 +797,6 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
                   ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        PopupMenuItem<String>(
-          value: 'journal',
-          child: Row(
-            children: [
-              Icon(Icons.edit_note_rounded, color: colors.textMuted, size: 18),
-              const SizedBox(width: 10),
-              Text(
-                'Academic Journal',
-                style: GoogleFonts.plusJakartaSans(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -935,6 +903,205 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
               size: 16,
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showAboutDeveloperDialog(BuildContext context, ChondrobinduThemeColors colors) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.surfaceBorder, width: 1),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Brand Identity Header
+                Row(
+                  children: [
+                    const AppLogo(size: 42),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                'Chondrobindu',
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: colors.textPrimary,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: colors.recessed,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: colors.surfaceBorder, width: 1),
+                                ),
+                                child: Text(
+                                  'v1.0.0',
+                                  style: GoogleFonts.jetBrainsMono(
+                                    color: colors.primary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'ACADEMIC OS FOR DEEP INQUIRIES',
+                            style: GoogleFonts.jetBrainsMono(
+                              color: colors.textMuted,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                // Developer Spotlight Card
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: colors.recessed,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colors.surfaceBorder, width: 1),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'DEVELOPER SPOTLIGHT',
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.secondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Shahriyer Sayem (Utso)',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Dept. of Electrical & Electronic Engineering, BUET',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.primary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Chondrobindu is an all-in-one academic planner, syllabus manager, and focus companion crafted for university and college students.',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textMuted,
+                          fontSize: 12.5,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: ['Flutter', 'Firebase', 'Dart'].map((tag) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: colors.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: colors.surfaceBorder, width: 1),
+                            ),
+                            child: Text(
+                              tag,
+                              style: GoogleFonts.jetBrainsMono(
+                                color: colors.textPrimary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                // Action Buttons
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        showLicensePage(
+                          context: context,
+                          applicationName: 'Chondrobindu',
+                          applicationVersion: 'v1.0.0',
+                          applicationLegalese: '© 2026 Chondrobindu • Shahriyer Sayem (Utso)',
+                        );
+                      },
+                      child: Text(
+                        'Open Source Licenses',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.primary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.primary,
+                        foregroundColor: isDark ? const Color(0xFF171C24) : const Color(0xFFF7F5F0),
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: Text(
+                        'Close',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
