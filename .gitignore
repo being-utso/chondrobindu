@@ -29,3 +29,7 @@ windows/flutter/ephemeral/
 # Vercel & Node
 .vercel/
 node_modules/_design_reference/
+
+# Firestore emulator logs & rules test deps
+firestore-debug.log
+test/groups/rules_test/node_modules/

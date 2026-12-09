@@ -32,6 +32,64 @@ service cloud.firestore {
     //   - createdAt: timestamp (optional, immutable once set)
     //   - Forbidden PII fields: email, phone, fullName, district
     //
+    // Collection: groups/{gid}
+    // Document ID: gid (string, 1..64 chars)
+    // Fields:
+    //   - ownerUid: string (required, immutable, must equal request.auth.uid on create)
+    //   - admins: list (optional, max 20 items)
+    //   - name: string (required, 1..60 chars)
+    //   - description: string (optional, 0..300 chars)
+    //   - visibility: string (required, enum: ['public', 'invite'])
+    //   - cap: int (required, 2..50)
+    //   - memberCount: int (required, == 1 on create, 0..cap on update)
+    //   - deleted: bool (required, == false on create)
+    //   - rev: int (required, == 1 on create, >= 1 on update)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //   - updatedAt: timestamp (optional)
+    //   - Forbidden PII fields: email, phone, fullName, district
+    //
+    // Collection: groups/{gid}/members/{uid}
+    // Document ID: uid (Firebase Auth UID)
+    // Fields:
+    //   - role: string (required, enum: ['owner', 'admin', 'member']; create: ['owner', 'member'])
+    //   - shareLive: bool (required)
+    //   - shareSubject: bool (required)
+    //   - shareStreak: bool (required)
+    //   - joinedAt: timestamp (optional, immutable once set)
+    //   - Forbidden PII fields: email, phone, fullName, district
+    //
+    // Collection: groups/{gid}/live/{docId} ('state' or 'state_0..7' shards)
+    // Document ID: docId (string, 1..32 chars)
+    // Fields: Map keyed by member UID -> {
+    //   n: string (1..40 chars),
+    //   lu: timestamp (== request.time, min 3s interval between writes),
+    //   presence: { run: bool, sub: string (<= 40), sa?: timestamp, exp?: timestamp },
+    //   totals: { d: int (0..57600), w: int (>= 0), m: int (>= 0), dk/wk/mk: string (<= 16) },
+    //   streak: { s: int (0..3650), ls: string (<= 16) }
+    // }
+    //
+    // Collection: invites/{code}
+    // Document ID: code (string, 4..16 chars)
+    // Fields:
+    //   - gid: string (required, 1..64 chars)
+    //   - ownerUid: string (required, must equal request.auth.uid on create)
+    //
+    // Collection: directory/{shardId}
+    // Document ID: shardId (string, 1..64 chars)
+    // Fields:
+    //   - groups: list (required, max 60 items)
+    //   - Forbidden PII fields: email, phone, fullName, district
+    //   - Max document size: 204800 bytes (200 KB)
+    //
+    // Collection: groups/{gid}/reports/{reporterUid}
+    // Document ID: reporterUid (Firebase Auth UID)
+    // Fields:
+    //   - reason: string (required, 1..500 chars)
+    //   - reporterUid: string (optional, must match path reporterUid if present)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //   - Forbidden PII fields: email, phone, fullName, district
+    //   - Max document size: 10240 bytes (10 KB)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -80,6 +138,20 @@ service cloud.firestore {
              (field in request.resource.data && request.resource.data[field] == resource.data[field]);
     }
 
+    // Check if the authenticated user is a member of the study group
+    function isGroupMember(gid) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid));
+    }
+
+    // Check if the authenticated user is the owner or an admin of the study group
+    function isGroupAdminOrOwner(gid) {
+      let groupData = get(/databases/$(database)/documents/groups/$(gid)).data;
+      return isAuthenticated() &&
+             (groupData.ownerUid == request.auth.uid ||
+              ('admins' in groupData && groupData.admins is list && request.auth.uid in groupData.admins));
+    }
+
     // ===============================================================
     // Domain Validators (Used in BOTH create and update)
     // ===============================================================
@@ -111,6 +183,152 @@ service cloud.firestore {
              isValidOptionalTimestamp(data, 'updatedAt') &&
              hasNoPiiFields(data) &&
              request.resource.size() <= 10240;
+    }
+
+    // Common validation for groups/{gid} on both create and update
+    function isValidGroup(data) {
+      return data.keys().hasAll(['ownerUid', 'name', 'visibility', 'cap', 'memberCount', 'deleted', 'rev']) &&
+             data.ownerUid is string &&
+             validStringLength(data, 'name', 1, 60) &&
+             isValidOptionalString(data, 'description', 0, 300) &&
+             data.visibility is string &&
+             data.visibility in ['public', 'invite'] &&
+             data.cap is int &&
+             data.cap >= 2 &&
+             data.cap <= 50 &&
+             data.memberCount is int &&
+             data.memberCount >= 0 &&
+             data.memberCount <= data.cap &&
+             data.deleted is bool &&
+             data.rev is int &&
+             data.rev >= 1 &&
+             (!('admins' in data) || (data.admins is list && data.admins.size() <= 20)) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'updatedAt') &&
+             hasNoPiiFields(data) &&
+             request.resource.size() <= 20480;
+    }
+
+    // Common validation for groups/{gid}/members/{uid} on both create and update
+    function isValidGroupMember(data) {
+      return data.keys().hasAll(['role', 'shareLive', 'shareSubject', 'shareStreak']) &&
+             data.role is string &&
+             data.role in ['owner', 'admin', 'member'] &&
+             data.shareLive is bool &&
+             data.shareSubject is bool &&
+             data.shareStreak is bool &&
+             isValidOptionalTimestamp(data, 'joinedAt') &&
+             hasNoPiiFields(data) &&
+             request.resource.size() <= 10240;
+    }
+
+    // Common validation for directory/{shardId} on both create and update
+    function isValidDirectoryShard(data) {
+      return data.keys().hasAll(['groups']) &&
+             data.groups is list &&
+             data.groups.size() <= 60 &&
+             hasNoPiiFields(data) &&
+             request.resource.size() <= 204800;
+    }
+
+    // Common validation for groups/{gid}/reports/{reporterUid} on both create and update
+    function isValidGroupReport(data, reporterUid) {
+      return data.keys().hasAll(['reason']) &&
+             validStringLength(data, 'reason', 1, 500) &&
+             (!('reporterUid' in data) || (data.reporterUid is string && data.reporterUid == reporterUid)) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'updatedAt') &&
+             hasNoPiiFields(data) &&
+             request.resource.size() <= 10240;
+    }
+
+    // Validate live presence sub-map in groups/{gid}/live/{docId}
+    function isValidLivePresence(presence, prevEntry) {
+      let hasPrevPresence = 'presence' in prevEntry && prevEntry.presence is map;
+      let wasRunning = hasPrevPresence && 'run' in prevEntry.presence && prevEntry.presence.run == true;
+      let saChanged = !hasPrevPresence ||
+                      !('sa' in prevEntry.presence) ||
+                      !('sa' in presence) ||
+                      presence.sa != prevEntry.presence.sa;
+
+      return presence is map &&
+             'run' in presence &&
+             presence.run is bool &&
+             validStringLength(presence, 'sub', 0, 40) &&
+             (
+               !presence.run ||
+               (
+                 'sa' in presence &&
+                 presence.sa is timestamp &&
+                 'exp' in presence &&
+                 presence.exp is timestamp &&
+                 presence.exp <= request.time + duration.value(4, 'h') &&
+                 ((wasRunning && !saChanged) || presence.sa == request.time)
+               )
+             );
+    }
+
+    // Validate live totals sub-map and session/day anti-cheat caps
+    function isValidLiveTotals(totals, prevEntry) {
+      let hasPrevTotals = 'totals' in prevEntry && prevEntry.totals is map;
+      let prevTotals = hasPrevTotals ? prevEntry.totals : {};
+      let dIncreasedSameDay = hasPrevTotals &&
+                              'dk' in prevTotals &&
+                              'd' in prevTotals &&
+                              prevTotals.d is int &&
+                              prevTotals.dk == totals.dk &&
+                              totals.d > prevTotals.d;
+      let deltaD = dIncreasedSameDay ? (totals.d - prevTotals.d) : 0;
+      let hasPrevSa = 'presence' in prevEntry &&
+                      prevEntry.presence is map &&
+                      'sa' in prevEntry.presence &&
+                      prevEntry.presence.sa is timestamp;
+
+      return totals is map &&
+             'd' in totals && totals.d is int && totals.d >= 0 && totals.d <= 57600 &&
+             'w' in totals && totals.w is int && totals.w >= 0 &&
+             'm' in totals && totals.m is int && totals.m >= 0 &&
+             validStringLength(totals, 'dk', 0, 16) &&
+             validStringLength(totals, 'wk', 0, 16) &&
+             validStringLength(totals, 'mk', 0, 16) &&
+             (
+               !dIncreasedSameDay ||
+               (
+                 deltaD <= 14400 &&
+                 (!hasPrevSa || deltaD <= ((request.time.toMillis() - prevEntry.presence.sa.toMillis()) / 1000) + 30)
+               )
+             );
+    }
+
+    // Validate live streak sub-map
+    function isValidLiveStreak(streak) {
+      return streak is map &&
+             's' in streak &&
+             streak.s is int &&
+             streak.s >= 0 &&
+             streak.s <= 3650 &&
+             validStringLength(streak, 'ls', 0, 16);
+    }
+
+    // Validate a single member's live presence/stats entry in groups/{gid}/live/{docId}.
+    // Used on both create (prevEntry == {}) and update (prevEntry != {}).
+    // Performs ZERO get()/exists() calls to protect Firestore read quota on high-frequency presence writes.
+    function isValidLiveEntry(entry, prevEntry) {
+      let validInterval = !('lu' in prevEntry) ||
+                          !(prevEntry.lu is timestamp) ||
+                          request.time >= prevEntry.lu + duration.value(3, 's');
+
+      return entry is map &&
+             prevEntry is map &&
+             entry.keys().hasAll(['n', 'presence', 'totals', 'streak', 'lu']) &&
+             entry.keys().hasOnly(['n', 'presence', 'totals', 'streak', 'lu']) &&
+             validStringLength(entry, 'n', 1, 40) &&
+             entry.lu is timestamp &&
+             entry.lu == request.time &&
+             validInterval &&
+             isValidLivePresence(entry.presence, prevEntry) &&
+             isValidLiveTotals(entry.totals, prevEntry) &&
+             isValidLiveStreak(entry.streak);
     }
 
     // ===============================================================
@@ -162,7 +380,151 @@ service cloud.firestore {
       }
     }
 
-    // 3. Default deny all other unmatched paths
+    // 3. YPT-style Study Groups
+    match /groups/{gid} {
+      allow read: if isAuthenticated() &&
+                     (isGroupMember(gid) ||
+                      (resource.data.visibility == 'public' && resource.data.deleted == false));
+
+      allow create: if isAuthenticated() &&
+                       gid.size() > 0 &&
+                       gid.size() <= 64 &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.memberCount == 1 &&
+                       request.resource.data.deleted == false &&
+                       request.resource.data.rev == 1 &&
+                       isValidGroup(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+                       isValidGroup(request.resource.data) &&
+                       (
+                         (
+                           (request.auth.uid == resource.data.ownerUid ||
+                            ('admins' in resource.data && resource.data.admins is list && request.auth.uid in resource.data.admins)) &&
+                           request.resource.data.ownerUid == resource.data.ownerUid &&
+                           isFieldImmutableIfPresent('createdAt') &&
+                           (request.auth.uid == resource.data.ownerUid ||
+                            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['admins']))
+                         ) ||
+                         (
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
+                           request.resource.data.memberCount >= 0 &&
+                           request.resource.data.memberCount <= resource.data.cap &&
+                           (request.resource.data.memberCount == resource.data.memberCount + 1 ||
+                            request.resource.data.memberCount == resource.data.memberCount - 1)
+                         )
+                       );
+
+      allow delete: if isAuthenticated() &&
+                       request.auth.uid == resource.data.ownerUid;
+
+      // 3a. Group membership documents
+      match /members/{uid} {
+        allow read: if isGroupMember(gid);
+
+        allow create: if isOwner(uid) &&
+                         isValidGroupMember(request.resource.data) &&
+                         request.resource.data.role in ['owner', 'member'] &&
+                         (request.resource.data.role != 'owner' ||
+                          getAfter(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid);
+
+        allow update: if isAuthenticated() &&
+                         isValidGroupMember(request.resource.data) &&
+                         isFieldImmutableIfPresent('joinedAt') &&
+                         (
+                           (isOwner(uid) &&
+                            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shareLive', 'shareSubject', 'shareStreak'])) ||
+                           (isGroupAdminOrOwner(gid) &&
+                            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']) &&
+                            request.resource.data.role in ['admin', 'member'])
+                         );
+
+        allow delete: if isOwner(uid) || isGroupAdminOrOwner(gid);
+      }
+
+      // 3b. Group live presence/stats shards ('state' or 'state_0..7')
+      // NOTE: Self presence/stats updates intentionally avoid get()/exists() calls to protect
+      // Firestore read quota and billing under frequent member heartbeats.
+      match /live/{docId} {
+        allow read: if isGroupMember(gid);
+
+        allow create: if isAuthenticated() &&
+                         docId.size() > 0 &&
+                         docId.size() <= 32 &&
+                         (
+                           (request.resource.data.keys().size() == 0 &&
+                            getAfter(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid) ||
+                           (request.resource.data.keys().hasOnly([request.auth.uid]) &&
+                            request.auth.uid in request.resource.data &&
+                            isValidLiveEntry(request.resource.data[request.auth.uid], {}))
+                         );
+
+        allow update: if isAuthenticated() &&
+                         (
+                           // Admin/owner kick: removing other member keys only
+                           (isGroupAdminOrOwner(gid) &&
+                            request.resource.data.diff(resource.data).addedKeys().size() == 0 &&
+                            request.resource.data.diff(resource.data).changedKeys().size() == 0 &&
+                            request.resource.data.diff(resource.data).removedKeys().size() >= 1 &&
+                            request.resource.data.diff(resource.data).removedKeys().size() <= 50) ||
+                           // Self presence/stats write (ZERO get()/exists() calls)
+                           (request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.auth.uid]) &&
+                            (
+                              !(request.auth.uid in request.resource.data) ||
+                              isValidLiveEntry(
+                                request.resource.data[request.auth.uid],
+                                (request.auth.uid in resource.data && resource.data[request.auth.uid] is map)
+                                  ? resource.data[request.auth.uid]
+                                  : {}
+                              )
+                            ))
+                         );
+      }
+
+      // 3c. Group abuse/moderation reports
+      match /reports/{reporterUid} {
+        allow read: if isOwner(reporterUid);
+
+        allow create: if isOwner(reporterUid) &&
+                         isValidGroupReport(request.resource.data, reporterUid);
+
+        allow update: if isOwner(reporterUid) &&
+                         isFieldImmutableIfPresent('createdAt') &&
+                         isValidGroupReport(request.resource.data, reporterUid);
+      }
+    }
+
+    // 4. Group invite codes
+    match /invites/{code} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+                       code.size() >= 4 &&
+                       code.size() <= 16 &&
+                       request.resource.data.keys().hasAll(['gid', 'ownerUid']) &&
+                       request.resource.data.keys().hasOnly(['gid', 'ownerUid']) &&
+                       validStringLength(request.resource.data, 'gid', 1, 64) &&
+                       request.resource.data.ownerUid is string &&
+                       request.resource.data.ownerUid == request.auth.uid;
+
+      allow delete: if isAuthenticated() &&
+                       resource.data.ownerUid == request.auth.uid;
+    }
+
+    // 5. Public group directory shards
+    match /directory/{shardId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+                       shardId.size() > 0 &&
+                       shardId.size() <= 64 &&
+                       isValidDirectoryShard(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+                       isValidDirectoryShard(request.resource.data);
+    }
+
+    // 6. Default deny all other unmatched paths
     match /{document=**} {
       allow read, write: if false;
     }
