@@ -8,8 +8,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/routine_models.dart';
 import '../models/assessment_model.dart';
 import '../models/syllabus_node.dart';
+import '../import/models/template_models.dart';
+import '../import/services/template_service.dart';
 import '../widgets/batch_add_materials_dialog.dart';
 import '../widgets/import/syllabus_review_screen.dart';
+import '../widgets/import/template_share_dialog.dart';
 import '../theme/app_theme.dart';
 import 'course_assessment_screen.dart';
 import 'course_attendance_screen.dart';
@@ -66,6 +69,8 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
   final GlobalKey _keyFirstChapterMenu = GlobalKey();
   final ScrollController _scrollController = ScrollController();
   bool _hasTriggeredTour = false;
+  String? _checkedTemplateCode;
+  int? _availableUpdateRev;
 
   void _triggerSyllabusTourIfNeeded(BuildContext showcaseContext, List<SyllabusNode> allNodes) {
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true) || _hasTriggeredTour) return;
@@ -442,12 +447,19 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
   }
 
   /// Saves the complete SyllabusNode tree to Firestore in a single nested course document write.
-  Future<void> _saveSyllabusToFirestore(List<SyllabusNode> nodes) async {
+  Future<void> _saveSyllabusToFirestore(
+    List<SyllabusNode> nodes, {
+    String? linkedTemplateCode,
+    int? linkedTemplateRev,
+  }) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
 
     setState(() {
       _localNodes = nodes;
+      if (linkedTemplateCode != null) {
+        _availableUpdateRev = null;
+      }
     });
 
     final serializedData = nodes.map((n) => n.toMap()).toList();
@@ -455,18 +467,23 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
     final completedLeaves = nodes.fold<int>(0, (acc, n) => acc + n.completedLeafCount);
 
     try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .collection('courses')
-          .doc(widget.courseId)
-          .update({
+      final updateMap = <String, dynamic>{
         'syllabusData': serializedData,
         'totalTopicsCount': totalLeaves,
         'completedTopicsCount': completedLeaves,
         'schemaV': 2,
         'lastUpdated': FieldValue.serverTimestamp(),
-      });
+      };
+      if (linkedTemplateCode != null) {
+        updateMap['linkedTemplateCode'] = linkedTemplateCode;
+        updateMap['linkedTemplateRev'] = linkedTemplateRev ?? 1;
+      }
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('courses')
+          .doc(widget.courseId)
+          .update(updateMap);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -504,6 +521,80 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
         existingNodes,
         isOcrBeta: true,
         ocrImageBytes: bytes,
+      ),
+      onProcessTemplate: (template) => _processSyllabusTemplate(template, existingNodes),
+    );
+  }
+
+  Future<void> _checkTemplateUpdateOnce(String? code, int? localRev) async {
+    if (code == null || code.isEmpty || localRev == null) return;
+    if (_checkedTemplateCode == code) return;
+    _checkedTemplateCode = code;
+    final remoteRev = await TemplateService().checkForUpdateIfStale(code, localRev);
+    if (!mounted || remoteRev == null) return;
+    setState(() => _availableUpdateRev = remoteRev);
+  }
+
+  Future<void> _processSyllabusTemplate(
+    SharedTemplate template,
+    List<SyllabusNode> existingNodes,
+  ) async {
+    final templateNodes = template.toSyllabusNodes();
+    if (templateNodes.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Template has no chapters or topics.')),
+        );
+      }
+      return;
+    }
+
+    // Format into clean structured text so SyllabusReviewScreen shows both raw template outline and editable tree.
+    final buf = StringBuffer();
+    for (int i = 0; i < templateNodes.length; i++) {
+      final ch = templateNodes[i];
+      buf.writeln('Chapter ${i + 1}: ${ch.title}');
+      for (int j = 0; j < ch.children.length; j++) {
+        buf.writeln('${i + 1}.${j + 1} ${ch.children[j].title}');
+      }
+      buf.writeln();
+    }
+
+    if (!mounted) return;
+    final courseCode = (_currentCourseCode != null && _currentCourseCode!.trim().isNotEmpty)
+        ? _currentCourseCode!.trim()
+        : (template.courseCode.isNotEmpty ? template.courseCode : 'COURSE');
+
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => SyllabusReviewScreen(
+          rawText: buf.toString().trim(),
+          courseCode: courseCode,
+          courseTitle: template.title.isNotEmpty ? template.title : courseCode,
+          existingNodes: existingNodes,
+          onSave: (resultNodes, replaceExisting) async {
+            await _saveSyllabusToFirestore(
+              resultNodes,
+              linkedTemplateCode: template.code != 'LOCAL-JSON' ? template.code : null,
+              linkedTemplateRev: template.rev,
+            );
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Imported template "${template.title}" (${resultNodes.length} chapters)'),
+                action: template.code != 'LOCAL-JSON'
+                    ? SnackBarAction(
+                        label: 'Report',
+                        onPressed: () => TemplateShareDialog.showReportDialog(
+                          context: context,
+                          templateCode: template.code,
+                        ),
+                      )
+                    : null,
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -2135,6 +2226,13 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
                             _currentUseManualAttendanceOverride = data['useManualAttendanceOverride'] as bool? ?? false;
                             _currentManualAttendedClasses = (data['manualAttendedClasses'] as num?)?.toInt();
                             _currentManualTotalClasses = (data['manualTotalClasses'] as num?)?.toInt();
+                            final linkedCode = data['linkedTemplateCode'] as String?;
+                            final linkedRev = (data['linkedTemplateRev'] as num?)?.toInt();
+                            if (linkedCode != null && linkedCode.isNotEmpty && _checkedTemplateCode != linkedCode) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                _checkTemplateUpdateOnce(linkedCode, linkedRev);
+                              });
+                            }
                           }
 
                           final allNodes = _localNodes ?? _parseSyllabusData(data?['syllabusData']);
@@ -2383,8 +2481,70 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
                                           label: Text('+ New Section', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
                                         ),
                                       ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        tooltip: 'Share / Export Template',
+                                        onPressed: () => TemplateShareDialog.show(
+                                          context: context,
+                                          kind: TemplateKind.syllabus,
+                                          defaultTitle: '$_currentCourseCode Syllabus',
+                                          courseCode: _currentCourseCode ?? '',
+                                          sanitizedPayload: SharedTemplate.sanitizeSyllabusNodes(allNodes),
+                                        ),
+                                        icon: Icon(Icons.share_rounded, color: colors.primary, size: 20),
+                                        style: IconButton.styleFrom(
+                                          side: BorderSide(color: colors.surfaceBorder),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                        ),
+                                      ),
                                     ],
                                   ),
+                                  if (_availableUpdateRev != null &&
+                                      data?['linkedTemplateCode'] is String &&
+                                      (data?['linkedTemplateCode'] as String).isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: colors.primary.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: colors.primary.withValues(alpha: 0.4)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.update_rounded, color: colors.primary, size: 16),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Template update available (rev $_availableUpdateRev)',
+                                              style: GoogleFonts.plusJakartaSans(
+                                                color: colors.textPrimary,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed: () async {
+                                              final t = await TemplateService()
+                                                  .fetchByCode(data?['linkedTemplateCode'] as String);
+                                              if (t != null && mounted) {
+                                                await _processSyllabusTemplate(t, allNodes);
+                                              }
+                                            },
+                                            child: Text(
+                                              'Review',
+                                              style: GoogleFonts.plusJakartaSans(
+                                                color: colors.primary,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

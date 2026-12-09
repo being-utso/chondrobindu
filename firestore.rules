@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users/{uid} (and nested subcollections users/{uid}/**)
+    // Document ID: Firebase Auth UID
+    // Access: Private to the authenticated owner (uid == request.auth.uid)
+    //
+    // Collection: shared_templates
+    // Document ID: templateCode (string, 1..64 chars)
+    // Fields:
+    //   - ownerUid: string (required, immutable, must equal request.auth.uid on create)
+    //   - kind: string (required, enum: ['syllabus', 'routine'])
+    //   - rev: int (required, == 1 on create, == resource.data.rev + 1 on update)
+    //   - title: string (required, 1..160 chars)
+    //   - payload: list (required, max 100 items)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //   - updatedAt: timestamp (optional)
+    //   - description: string (optional, max 2000 chars)
+    //   - Forbidden PII fields: email, phone, fullName, district
+    //   - Max document size: 204800 bytes (200 KB)
+    //
+    // Collection: shared_templates/{templateCode}/reports
+    // Document ID: reporterUid (Firebase Auth UID)
+    // Fields:
+    //   - reason: string (required, 1..500 chars)
+    //   - reporterUid: string (optional, must match path reporterUid if present)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //   - Forbidden PII fields: email, phone, fullName, district
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path/resource by UID
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Check if the document contains any forbidden PII fields
+    function hasNoPiiFields(data) {
+      return !data.keys().hasAny(['email', 'phone', 'fullName', 'district']);
+    }
+
+    // Check if a string field is present and within [minLen, maxLen]
+    function validStringLength(data, field, minLen, maxLen) {
+      return field in data &&
+             data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    // Check if an optional string field (when present) is within [minLen, maxLen]
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Check if an optional timestamp field (when present) is a valid timestamp
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    // Check that immutable fields (if they existed) are not modified on update
+    function isFieldImmutableIfPresent(field) {
+      return !(field in resource.data) ||
+             (field in request.resource.data && request.resource.data[field] == resource.data[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    // Common validation for shared_templates on both create and update
+    function isValidSharedTemplate(data) {
+      return data.keys().hasAll(['ownerUid', 'kind', 'rev', 'title', 'payload']) &&
+             data.ownerUid is string &&
+             data.kind is string &&
+             data.kind in ['syllabus', 'routine'] &&
+             data.rev is int &&
+             data.rev >= 1 &&
+             validStringLength(data, 'title', 1, 160) &&
+             data.payload is list &&
+             data.payload.size() <= 100 &&
+             isValidOptionalString(data, 'description', 0, 2000) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'updatedAt') &&
+             hasNoPiiFields(data) &&
+             request.resource.size() <= 204800;
+    }
+
+    // Validation for template abuse/moderation reports on both create and update
+    function isValidTemplateReport(data, reporterUid) {
+      return data.keys().hasAll(['reason']) &&
+             validStringLength(data, 'reason', 1, 500) &&
+             (!('reporterUid' in data) || (data.reporterUid is string && data.reporterUid == reporterUid)) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'updatedAt') &&
+             hasNoPiiFields(data) &&
+             request.resource.size() <= 10240;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User private data: users/{uid} and all nested subcollections
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /{document=**} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // 2. Shared templates: readable by any authenticated user; writable only by owner
+    match /shared_templates/{templateCode} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+                       templateCode.size() > 0 &&
+                       templateCode.size() <= 64 &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.rev == 1 &&
+                       isValidSharedTemplate(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+                       resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       resource.data.rev is int &&
+                       request.resource.data.rev == resource.data.rev + 1 &&
+                       isFieldImmutableIfPresent('createdAt') &&
+                       isValidSharedTemplate(request.resource.data);
+
+      allow delete: if isAuthenticated() &&
+                       resource.data.ownerUid == request.auth.uid;
+
+      // 2a. Template reports: authenticated user can read/create/update their own report
+      match /reports/{reporterUid} {
+        allow read: if isOwner(reporterUid);
+
+        allow create: if isOwner(reporterUid) &&
+                         exists(/databases/$(database)/documents/shared_templates/$(templateCode)) &&
+                         isValidTemplateReport(request.resource.data, reporterUid);
+
+        allow update: if isOwner(reporterUid) &&
+                         isFieldImmutableIfPresent('createdAt') &&
+                         isValidTemplateReport(request.resource.data, reporterUid);
+      }
+    }
+
+    // 3. Default deny all other unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

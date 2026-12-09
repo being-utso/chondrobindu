@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../core/theme/app_colors.dart';
 import '../import/models/import_models.dart';
+import '../import/models/template_models.dart';
 import '../import/parsers/routine_parser.dart';
 import '../models/course_model.dart';
 import '../models/routine_models.dart';
@@ -16,6 +17,7 @@ import '../providers/user_profile_provider.dart';
 import '../repositories/routine_repository.dart';
 import '../widgets/app_preloader.dart';
 import '../widgets/import/routine_review_builder_screen.dart';
+import '../widgets/import/template_share_dialog.dart';
 import '../widgets/multi_modal_import_sheet.dart';
 import 'attendance_matrix_screen.dart';
 import 'package:chondrobindu/utils/safe_haptics.dart';
@@ -2453,6 +2455,33 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
           courses: courses,
         );
       },
+      onProcessTemplate: (template) {
+        final parsedSlots = template
+            .toRoutineSlots()
+            .map(
+              (s) => ParsedRoutineSlot(
+                id: s.id,
+                dayOfWeek: s.dayOfWeek,
+                startTime: s.startTime,
+                endTime: s.endTime,
+                courseCode: s.courseCode,
+                courseTitle: s.courseTitle,
+                room: s.room,
+                teacher: s.teacherBadge ?? '',
+                isLab: s.slotType == CourseType.sessional,
+                confidence: ConfidenceLevel.high,
+                isSelected: true,
+              ),
+            )
+            .toList();
+        _openRoutineReviewBuilder(
+          context,
+          rawText: '',
+          initialSlots: parsedSlots,
+          startInGridMode: false,
+          courses: courses,
+        );
+      },
     );
   }
 
@@ -2500,6 +2529,21 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
                 if (context.mounted) {
                   _showSmartImportSource(context, courseSnap.docs);
                 }
+              },
+            ),
+          if (!_isAdmissionTrack)
+            IconButton(
+              icon: Icon(Icons.share_rounded, color: accentColor, size: 21),
+              tooltip: 'Share / Export Routine Template',
+              onPressed: () {
+                SafeHaptics.lightImpact();
+                final slots = ref.read(weeklyRoutineStreamProvider).value ?? <RoutineSlot>[];
+                TemplateShareDialog.show(
+                  context: context,
+                  kind: TemplateKind.routine,
+                  defaultTitle: 'Weekly Class Routine',
+                  sanitizedPayload: SharedTemplate.sanitizeRoutineSlots(slots),
+                );
               },
             ),
           IconButton(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,9 +8,11 @@ import 'package:image_picker/image_picker.dart';
 
 import '../import/config/import_feature_flags.dart';
 import '../import/models/import_models.dart';
+import '../import/models/template_models.dart';
 import '../import/parsers/mojibake_detector.dart';
 import '../import/services/ocr_service.dart';
 import '../import/services/pdf_text_extraction_service.dart';
+import '../import/services/template_service.dart';
 import '../models/syllabus_node.dart';
 import '../services/syllabus_parser_service.dart';
 import 'app_preloader.dart';
@@ -28,6 +32,7 @@ class MultiModalImportSheet extends StatefulWidget {
   final Function(Uint8List imageBytes) onProcessImage;
   final void Function(String rawText, List<PositionedTextItem> positionedItems)? onProcessPdf;
   final void Function(String ocrText, Uint8List imageBytes)? onProcessOcr;
+  final void Function(SharedTemplate template)? onProcessTemplate;
 
   const MultiModalImportSheet({
     super.key,
@@ -38,6 +43,7 @@ class MultiModalImportSheet extends StatefulWidget {
     required this.onProcessImage,
     this.onProcessPdf,
     this.onProcessOcr,
+    this.onProcessTemplate,
   });
 
   static Future<void> show({
@@ -49,6 +55,7 @@ class MultiModalImportSheet extends StatefulWidget {
     required Function(Uint8List imageBytes) onProcessImage,
     void Function(String rawText, List<PositionedTextItem> positionedItems)? onProcessPdf,
     void Function(String ocrText, Uint8List imageBytes)? onProcessOcr,
+    void Function(SharedTemplate template)? onProcessTemplate,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -65,6 +72,7 @@ class MultiModalImportSheet extends StatefulWidget {
         onProcessImage: onProcessImage,
         onProcessPdf: onProcessPdf,
         onProcessOcr: onProcessOcr,
+        onProcessTemplate: onProcessTemplate,
       ),
     );
   }
@@ -76,18 +84,25 @@ class MultiModalImportSheet extends StatefulWidget {
 class _MultiModalImportSheetState extends State<MultiModalImportSheet> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _textController = TextEditingController();
+  final TextEditingController _codeController = TextEditingController();
   bool _isExtractingPdf = false;
   bool _isRunningOcr = false;
+  bool _isFetchingTemplate = false;
+  String? _templateError;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: widget.onProcessTemplate != null ? 4 : 3,
+      vsync: this,
+    );
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _codeController.dispose();
     _textController.dispose();
     super.dispose();
   }
@@ -314,19 +329,24 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
                 labelColor: const Color(0xFF140F0E),
                 unselectedLabelColor: secondaryText,
                 labelStyle: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.bold),
-                tabs: const [
-                  Tab(
+                tabs: [
+                  const Tab(
                     icon: Icon(Icons.picture_as_pdf_rounded, size: 16),
-                    text: 'PDF Document',
+                    text: 'PDF',
                   ),
-                  Tab(
+                  const Tab(
                     icon: Icon(Icons.camera_alt_rounded, size: 16),
-                    text: 'Photo / Camera',
+                    text: 'Photo',
                   ),
-                  Tab(
+                  const Tab(
                     icon: Icon(Icons.content_paste_rounded, size: 16),
-                    text: 'Paste Text',
+                    text: 'Paste',
                   ),
+                  if (widget.onProcessTemplate != null)
+                    const Tab(
+                      icon: Icon(Icons.qr_code_2_rounded, size: 16),
+                      text: 'Template',
+                    ),
                 ],
               ),
             ),
@@ -346,6 +366,9 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
 
                   // Tab 3: Paste Text
                   _buildPasteTextTab(accentColor, surfaceColor, borderColor, secondaryText),
+
+                  if (widget.onProcessTemplate != null)
+                    _buildTemplateTab(accentColor, surfaceColor, borderColor, secondaryText),
                 ],
               ),
             ),
@@ -638,8 +661,199 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
             onPressed: _submitPastedText,
             icon: const Icon(Icons.auto_awesome_rounded, size: 16),
             label: Text(
-              'Process with AI',
+              'Parse & Review',
               style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _fetchTemplateByCode() async {
+    final code = _codeController.text.trim().toUpperCase();
+    if (code.isEmpty) {
+      setState(() => _templateError = 'Enter a share code (e.g. ABCD-234).');
+      return;
+    }
+    setState(() {
+      _isFetchingTemplate = true;
+      _templateError = null;
+    });
+    try {
+      final template = await TemplateService().fetchByCode(code);
+      if (!mounted) return;
+      if (template == null) {
+        setState(() {
+          _isFetchingTemplate = false;
+          _templateError = 'No template found for code "$code".';
+        });
+        return;
+      }
+      final expectedKind = widget.targetType == ImportTargetType.syllabus
+          ? TemplateKind.syllabus
+          : TemplateKind.routine;
+      if (template.kind != expectedKind) {
+        setState(() {
+          _isFetchingTemplate = false;
+          _templateError =
+              'This code is for a ${template.kind.name} template, not ${expectedKind.name}.';
+        });
+        return;
+      }
+      Navigator.pop(context);
+      widget.onProcessTemplate?.call(template);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isFetchingTemplate = false;
+        _templateError = 'Could not load template: $e';
+      });
+    }
+  }
+
+  Future<void> _importJsonTemplateFile() async {
+    setState(() {
+      _isFetchingTemplate = true;
+      _templateError = null;
+    });
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+      if (files.isEmpty) {
+        if (mounted) setState(() => _isFetchingTemplate = false);
+        return;
+      }
+      final bytes = await files.first.readAsBytes();
+      final jsonStr = utf8.decode(bytes);
+      final template = SharedTemplate.decodeJsonString(jsonStr);
+      final expectedKind = widget.targetType == ImportTargetType.syllabus
+          ? TemplateKind.syllabus
+          : TemplateKind.routine;
+      if (template.kind != expectedKind) {
+        if (mounted) {
+          setState(() {
+            _isFetchingTemplate = false;
+            _templateError =
+                'This .json file is a ${template.kind.name} template, not ${expectedKind.name}.';
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onProcessTemplate?.call(template);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isFetchingTemplate = false;
+        _templateError = 'Invalid .json template file: $e';
+      });
+    }
+  }
+
+  Widget _buildTemplateTab(
+    Color accentColor,
+    Color surfaceColor,
+    Color borderColor,
+    Color secondaryText,
+  ) {
+    if (_isFetchingTemplate) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppPreloader(size: 28, strokeWidth: 2.5),
+            const SizedBox(height: 12),
+            Text(
+              'Loading template...',
+              style: GoogleFonts.plusJakartaSans(color: Colors.white70, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Enter a classmate share code (1 Firestore read) or import a .json template file (\$0 offline).',
+          style: GoogleFonts.plusJakartaSans(color: secondaryText, fontSize: 11.5),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _codeController,
+                textCapitalization: TextCapitalization.characters,
+                style: GoogleFonts.jetBrainsMono(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Share code (e.g. ABCD-234)',
+                  hintStyle: GoogleFonts.jetBrainsMono(color: secondaryText, fontSize: 12.5),
+                  filled: true,
+                  fillColor: surfaceColor,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: borderColor),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: borderColor),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 44,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  foregroundColor: const Color(0xFF140F0E),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: _fetchTemplateByCode,
+                child: Text(
+                  'Load',
+                  style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_templateError != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _templateError!,
+            style: GoogleFonts.plusJakartaSans(color: const Color(0xFFF87171), fontSize: 11.5),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        const Spacer(),
+        SizedBox(
+          height: 42,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: BorderSide(color: borderColor),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: _importJsonTemplateFile,
+            icon: const Icon(Icons.upload_file_rounded, size: 17),
+            label: Text(
+              'Import .json Template File',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600, fontSize: 12.5),
             ),
           ),
         ),
