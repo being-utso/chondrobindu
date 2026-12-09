@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import '../groups/config/groups_remote_config.dart';
+import '../groups/services/presence_publisher.dart';
 import '../models/session_metadata.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
@@ -324,7 +326,18 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
 
   Timer? _overtimeTimer;
   Timer? _abandonedPauseTimer;
+  Timer? _expExtensionTimer;
   String? _lastBurnoutAlertDate;
+  String _broadcastDisplayName = 'Student';
+  List<String> _broadcastGroupIds = const [];
+
+  void setGroupBroadcastContext({
+    required String displayName,
+    required List<String> groupIds,
+  }) {
+    _broadcastDisplayName = displayName.trim().isEmpty ? 'Student' : displayName.trim();
+    _broadcastGroupIds = groupIds;
+  }
 
   String? _lastRemoteStatus;
   String? _lastRemoteMode;
@@ -753,6 +766,17 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
         isRunning: state.status == TimerStatus.running,
         isBreakMode: state.mode == TimerMode.breakTime,
       );
+      final uid = _auth?.currentUser?.uid ?? '';
+      if (state.status == TimerStatus.running &&
+          state.mode != TimerMode.breakTime &&
+          uid.isNotEmpty &&
+          _broadcastGroupIds.isNotEmpty) {
+        PresencePublisher.instance.publishSubjectChange(
+          uid: uid,
+          broadcastGroupIds: _broadcastGroupIds,
+          subjectLabel: newSubject,
+        );
+      }
     }
   }
 
@@ -978,6 +1002,30 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
           isBreak: state.isBreak,
         ));
       }
+
+      if (!state.isBreak && _broadcastGroupIds.isNotEmpty) {
+        unawaited(PresencePublisher.instance.publishStart(
+          uid: uid,
+          displayName: _broadcastDisplayName,
+          sessionId: currentSessionId,
+          broadcastGroupIds: _broadcastGroupIds,
+          subjectLabel: state.selectedSubject,
+          targetSeconds: state.targetSeconds,
+          isStopwatch: state.timerType == TimerType.stopwatch,
+        ));
+        _expExtensionTimer?.cancel();
+        _expExtensionTimer = Timer.periodic(
+          Duration(minutes: GroupsRemoteConfig.instance.expExtensionMinutes),
+          (_) {
+            if (state.status == TimerStatus.running && !state.isBreak) {
+              unawaited(PresencePublisher.instance.extendExpIfRunning(
+                uid: uid,
+                broadcastGroupIds: _broadcastGroupIds,
+              ));
+            }
+          },
+        );
+      }
     }
   }
 
@@ -1108,6 +1156,8 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
   /// 3. Builds immutable SessionMetadata snapshot for course isolation.
   SessionMetadata prepareSessionCompletion() {
     _stopLocalTicker();
+    _expExtensionTimer?.cancel();
+    _expExtensionTimer = null;
     _abandonedPauseTimer?.cancel();
     _abandonedPauseTimer = null;
     _notificationService.cancelAbandonedPauseNudge();
@@ -1158,6 +1208,8 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
     _isCompletingSession = true;
     try {
       _stopLocalTicker();
+      _expExtensionTimer?.cancel();
+      _expExtensionTimer = null;
       _abandonedPauseTimer?.cancel();
       _abandonedPauseTimer = null;
       _notificationService.cancelAbandonedPauseNudge();
@@ -1187,6 +1239,15 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
         sessionEndTime: sessionEndTime,
         isCompletedCycle: isCycleDone,
       );
+
+      if (success && uid.isNotEmpty) {
+        unawaited(PresencePublisher.instance.publishStop(
+          uid: uid,
+          displayName: _broadcastDisplayName,
+          broadcastGroupIds: _broadcastGroupIds,
+          rawSessionSeconds: elapsed,
+        ));
+      }
 
       state = state.copyWith(clearActiveSessionId: true);
       return success;
@@ -1270,6 +1331,8 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
   /// End Break Time and return to initial Focus mode (cancels notification)
   void endBreak() {
     _stopLocalTicker();
+    _expExtensionTimer?.cancel();
+    _expExtensionTimer = null;
     _abandonedPauseTimer?.cancel();
     _abandonedPauseTimer = null;
     _sessionStartTime = null;
@@ -1308,6 +1371,8 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
   /// End current session completely without logging extra time (cancels timers and notifications)
   void endSession() {
     _stopLocalTicker();
+    _expExtensionTimer?.cancel();
+    _expExtensionTimer = null;
     _abandonedPauseTimer?.cancel();
     _abandonedPauseTimer = null;
     _sessionStartTime = null;
@@ -1341,6 +1406,8 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
   /// Resets timer to initial focus state (cancels notification)
   void resetTimer() {
     _stopLocalTicker();
+    _expExtensionTimer?.cancel();
+    _expExtensionTimer = null;
     _abandonedPauseTimer?.cancel();
     _abandonedPauseTimer = null;
     _sessionStartTime = null;
@@ -1379,6 +1446,8 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
     _activeSessionSub?.cancel();
     _authSub?.cancel();
     _stopLocalTicker();
+    _expExtensionTimer?.cancel();
+    _expExtensionTimer = null;
     _abandonedPauseTimer?.cancel();
     _abandonedPauseTimer = null;
     _notificationService.cancelTimerNotification();

@@ -1,0 +1,435 @@
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+
+import '../config/groups_remote_config.dart';
+import '../models/study_group_models.dart';
+import '../utils/study_clock.dart';
+
+/// Quota-protected Firestore repository for YPT-style Study Groups.
+class GroupsRepository {
+  GroupsRepository({FirebaseFirestore? firestore}) : _firestore = firestore;
+
+  final FirebaseFirestore? _firestore;
+
+  FirebaseFirestore? get _db {
+    if (_firestore != null) return _firestore;
+    if (Firebase.apps.isEmpty) return null;
+    return FirebaseFirestore.instance;
+  }
+
+  static const String _codeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  String _generateInviteCode({int length = 6}) {
+    final rng = Random.secure();
+    return List.generate(
+      length,
+      (_) => _codeAlphabet[rng.nextInt(_codeAlphabet.length)],
+    ).join();
+  }
+
+  DocumentReference<Map<String, dynamic>> _liveShardRef(
+    FirebaseFirestore db,
+    String gid,
+    String uid,
+    int shardCount,
+  ) {
+    final idx = StudyClock.liveShardIndex(uid, shardCount);
+    final docId = shardCount <= 1 ? 'state' : 'state_$idx';
+    return db.collection('groups').doc(gid).collection('live').doc(docId);
+  }
+
+  void _handleFirestoreError(Object e) {
+    if (e is FirebaseException && e.code == 'resource-exhausted') {
+      GroupsRemoteConfig.instance.tripCircuitBreaker();
+    }
+  }
+
+  /// Creates a new study group in a single atomic [WriteBatch]:
+  /// - `groups/{gid}`
+  /// - `groups/{gid}/members/{uid}`
+  /// - `groups/{gid}/live/state`
+  /// - `invites/{inviteCode}`
+  /// - `users/{uid}.groupIds`
+  Future<StudyGroup> createGroup({
+    required String uid,
+    required String displayName,
+    required String name,
+    String description = '',
+    GroupVisibility visibility = GroupVisibility.invite,
+    int cap = 30,
+    String trackTag = '',
+    List<String> currentGroupIds = const [],
+  }) async {
+    if (GroupsRemoteConfig.instance.isCircuitBreakerTripped) {
+      throw StateError('Groups temporarily in read-only mode due to quota.');
+    }
+    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+      throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
+    }
+    final db = _db;
+    if (db == null) throw StateError('Firestore unavailable.');
+
+    final now = DateTime.now();
+    final safeName = name.trim();
+    final safeDisplay = displayName.trim().isEmpty ? 'Student' : displayName.trim();
+    final clampedCap = cap.clamp(2, GroupsRemoteConfig.instance.maxGroupCap);
+    final groupRef = db.collection('groups').doc();
+    final inviteCode = _generateInviteCode();
+
+    final group = StudyGroup(
+      gid: groupRef.id,
+      name: safeName,
+      description: description.trim(),
+      visibility: visibility,
+      ownerUid: uid,
+      admins: const [],
+      memberCount: 1,
+      cap: clampedCap,
+      trackTag: trackTag.trim(),
+      inviteCode: inviteCode,
+      deleted: false,
+      rev: 1,
+      shardCount: 1,
+    );
+
+    final member = GroupMember(
+      uid: uid,
+      role: GroupRole.owner,
+      shareLive: true,
+      shareSubject: false,
+      shareStreak: true,
+    );
+
+    final initialEntry = {
+      'n': safeDisplay.length > 40 ? safeDisplay.substring(0, 40) : safeDisplay,
+      'presence': {'run': false, 'sub': '', 'sa': null, 'exp': null},
+      'totals': {
+        'd': 0,
+        'dk': StudyClock.dayKey(now),
+        'w': 0,
+        'wk': StudyClock.weekKey(now),
+        'm': 0,
+        'mk': StudyClock.monthKey(now),
+      },
+      'streak': {'s': 0, 'ls': ''},
+      'lu': FieldValue.serverTimestamp(),
+    };
+
+    try {
+      final batch = db.batch();
+      batch.set(groupRef, group.toMap(isCreate: true));
+      batch.set(groupRef.collection('members').doc(uid), member.toMap(isCreate: true));
+      batch.set(groupRef.collection('live').doc('state'), {uid: initialEntry});
+      batch.set(db.collection('invites').doc(inviteCode), {
+        'gid': groupRef.id,
+        'ownerUid': uid,
+      });
+      batch.set(
+        db.collection('users').doc(uid),
+        {'groupIds': FieldValue.arrayUnion([groupRef.id])},
+        SetOptions(merge: true),
+      );
+      await batch.commit();
+      GroupsRemoteConfig.instance.recordWrite('groups_create', 5);
+      return group;
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  /// Joins a group by 6-char invite code (1 invite read + 1 group read + 1 batch write).
+  Future<StudyGroup> joinByInviteCode({
+    required String uid,
+    required String displayName,
+    required String rawCode,
+    List<String> currentGroupIds = const [],
+    PersonalStatsSummary? statsSummary,
+  }) async {
+    if (GroupsRemoteConfig.instance.isCircuitBreakerTripped) {
+      throw StateError('Groups temporarily in read-only mode due to quota.');
+    }
+    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+      throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
+    }
+    final db = _db;
+    if (db == null) throw StateError('Firestore unavailable.');
+
+    final code = rawCode.trim().toUpperCase();
+    if (code.length < 4) throw ArgumentError('Invalid invite code.');
+
+    try {
+      final inviteSnap = await db.collection('invites').doc(code).get();
+      GroupsRemoteConfig.instance.recordRead('groups_join', 1);
+      if (!inviteSnap.exists || inviteSnap.data() == null) {
+        throw StateError('Invite code not found.');
+      }
+      final gid = inviteSnap.data()!['gid'] as String? ?? '';
+      if (gid.isEmpty) throw StateError('Invalid invite mapping.');
+
+      return joinByGroupId(
+        uid: uid,
+        displayName: displayName,
+        gid: gid,
+        currentGroupIds: currentGroupIds,
+        statsSummary: statsSummary,
+      );
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  /// Joins an existing group by [gid] using a single atomic [WriteBatch].
+  Future<StudyGroup> joinByGroupId({
+    required String uid,
+    required String displayName,
+    required String gid,
+    List<String> currentGroupIds = const [],
+    PersonalStatsSummary? statsSummary,
+  }) async {
+    final db = _db;
+    if (db == null) throw StateError('Firestore unavailable.');
+
+    final groupRef = db.collection('groups').doc(gid);
+    final groupSnap = await groupRef.get();
+    GroupsRemoteConfig.instance.recordRead('groups_join', 1);
+    if (!groupSnap.exists || groupSnap.data() == null) {
+      throw StateError('Group not found.');
+    }
+    final group = StudyGroup.fromMap(gid, groupSnap.data()!);
+    if (group.deleted) throw StateError('This group has been deleted.');
+    if (currentGroupIds.contains(gid)) return group;
+    if (group.memberCount >= group.cap) {
+      throw StateError('Group is full (${group.cap}/${group.cap}).');
+    }
+
+    final now = DateTime.now();
+    final safeDisplay = displayName.trim().isEmpty ? 'Student' : displayName.trim();
+    final summary = statsSummary ?? const PersonalStatsSummary();
+    final dk = StudyClock.dayKey(now);
+    final wk = StudyClock.weekKey(now);
+    final mk = StudyClock.monthKey(now);
+
+    final entry = {
+      'n': safeDisplay.length > 40 ? safeDisplay.substring(0, 40) : safeDisplay,
+      'presence': {'run': false, 'sub': '', 'sa': null, 'exp': null},
+      'totals': {
+        'd': StudyClock.lazyPeriodSeconds(summary.d, summary.dk, dk),
+        'dk': dk,
+        'w': StudyClock.lazyPeriodSeconds(summary.w, summary.wk, wk),
+        'wk': wk,
+        'm': StudyClock.lazyPeriodSeconds(summary.m, summary.mk, mk),
+        'mk': mk,
+      },
+      'streak': {
+        's': StudyClock.effectiveStreak(summary.s, summary.ls, now),
+        'ls': summary.ls,
+      },
+      'lu': FieldValue.serverTimestamp(),
+    };
+
+    final member = GroupMember(
+      uid: uid,
+      role: GroupRole.member,
+      shareLive: true,
+      shareSubject: false,
+      shareStreak: true,
+    );
+
+    final batch = db.batch();
+    batch.set(groupRef.collection('members').doc(uid), member.toMap(isCreate: true));
+    batch.update(groupRef, {'memberCount': FieldValue.increment(1)});
+    batch.set(
+      _liveShardRef(db, gid, uid, group.shardCount),
+      {uid: entry},
+      SetOptions(merge: true),
+    );
+    batch.set(
+      db.collection('users').doc(uid),
+      {'groupIds': FieldValue.arrayUnion([gid])},
+      SetOptions(merge: true),
+    );
+    await batch.commit();
+    GroupsRemoteConfig.instance.recordWrite('groups_join', 4);
+    return group;
+  }
+
+  /// Leaves a group in a single [WriteBatch].
+  Future<void> leaveGroup({
+    required String uid,
+    required String gid,
+    int shardCount = 1,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      final groupRef = db.collection('groups').doc(gid);
+      final batch = db.batch();
+      batch.delete(groupRef.collection('members').doc(uid));
+      batch.update(groupRef, {'memberCount': FieldValue.increment(-1)});
+      batch.update(_liveShardRef(db, gid, uid, shardCount), {uid: FieldValue.delete()});
+      batch.set(
+        db.collection('users').doc(uid),
+        {'groupIds': FieldValue.arrayRemove([gid])},
+        SetOptions(merge: true),
+      );
+      await batch.commit();
+      GroupsRemoteConfig.instance.recordWrite('groups_leave', 4);
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  /// Admin/Owner kicks [targetUid] from the group.
+  Future<void> kickMember({
+    required String targetUid,
+    required String gid,
+    int shardCount = 1,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      final groupRef = db.collection('groups').doc(gid);
+      final batch = db.batch();
+      batch.delete(groupRef.collection('members').doc(targetUid));
+      batch.update(groupRef, {'memberCount': FieldValue.increment(-1)});
+      batch.update(
+        _liveShardRef(db, gid, targetUid, shardCount),
+        {targetUid: FieldValue.delete()},
+      );
+      await batch.commit();
+      GroupsRemoteConfig.instance.recordWrite('groups_kick', 3);
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  /// Updates the caller's per-group privacy flags.
+  Future<void> updatePrivacyFlags({
+    required String gid,
+    required String uid,
+    required bool shareLive,
+    required bool shareSubject,
+    required bool shareStreak,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      await db.collection('groups').doc(gid).collection('members').doc(uid).update({
+        'shareLive': shareLive,
+        'shareSubject': shareSubject,
+        'shareStreak': shareStreak,
+      });
+      GroupsRemoteConfig.instance.recordWrite('groups_privacy', 1);
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  /// Fetches groups by ID using `get()` + Firestore local cache (no background listeners).
+  Future<List<StudyGroup>> getMyGroups(List<String> groupIds) async {
+    final db = _db;
+    if (db == null || groupIds.isEmpty) return const [];
+    final results = <StudyGroup>[];
+    for (final gid in groupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+      try {
+        final snap = await db.collection('groups').doc(gid).get();
+        GroupsRemoteConfig.instance.recordRead('groups_list', 1);
+        if (snap.exists && snap.data() != null) {
+          final g = StudyGroup.fromMap(gid, snap.data()!);
+          if (!g.deleted) results.add(g);
+        }
+      } catch (e) {
+        debugPrint('[GROUPS] Failed to load group $gid: $e');
+        _handleFirestoreError(e);
+      }
+    }
+    return results;
+  }
+
+  /// Fetches caller's personal stats summary (`users/{uid}/stats/summary`).
+  Future<PersonalStatsSummary> getPersonalStatsSummary(String uid) async {
+    final db = _db;
+    if (db == null || uid.isEmpty) return const PersonalStatsSummary();
+    try {
+      final snap = await db.collection('users').doc(uid).collection('stats').doc('summary').get();
+      GroupsRemoteConfig.instance.recordRead('stats_summary', 1);
+      return PersonalStatsSummary.fromMap(snap.data());
+    } catch (e) {
+      _handleFirestoreError(e);
+      return const PersonalStatsSummary();
+    }
+  }
+
+  /// Persists personal stats summary (`users/{uid}/stats/summary`).
+  Future<void> savePersonalStatsSummary(String uid, PersonalStatsSummary summary) async {
+    final db = _db;
+    if (db == null || uid.isEmpty) return;
+    try {
+      await db.collection('users').doc(uid).collection('stats').doc('summary').set(
+            summary.toMap(),
+            SetOptions(merge: true),
+          );
+      GroupsRemoteConfig.instance.recordWrite('stats_summary', 1);
+    } catch (e) {
+      _handleFirestoreError(e);
+    }
+  }
+
+  /// Attaches a real-time listener ONLY to the currently visible group's live doc.
+  Stream<List<LiveMemberState>> watchLiveMembers(String gid) {
+    final db = _db;
+    if (db == null || gid.isEmpty) return Stream.value(const []);
+    return db.collection('groups').doc(gid).collection('live').doc('state').snapshots().map((snap) {
+      GroupsRemoteConfig.instance.recordRead('group_live_stream', 1);
+      final data = snap.data();
+      if (data == null) return const <LiveMemberState>[];
+      final list = <LiveMemberState>[];
+      data.forEach((key, val) {
+        if (val is Map<String, dynamic>) {
+          list.add(LiveMemberState.fromMap(key, val));
+        }
+      });
+      return list;
+    });
+  }
+
+  /// Fetches group member metadata once (`get()`).
+  Future<List<GroupMember>> getGroupMembers(String gid) async {
+    final db = _db;
+    if (db == null || gid.isEmpty) return const [];
+    try {
+      final snap = await db.collection('groups').doc(gid).collection('members').get();
+      GroupsRemoteConfig.instance.recordRead('group_members', 1);
+      return snap.docs.map((d) => GroupMember.fromMap(d.id, d.data())).toList();
+    } catch (e) {
+      _handleFirestoreError(e);
+      return const [];
+    }
+  }
+
+  /// Submits a safety/abuse report for a group.
+  Future<void> reportGroup({
+    required String gid,
+    required String reporterUid,
+    required String reason,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    final trimmed = reason.trim();
+    if (trimmed.isEmpty) return;
+    await db.collection('groups').doc(gid).collection('reports').doc(reporterUid).set({
+      'reason': trimmed.length > 500 ? trimmed.substring(0, 500) : trimmed,
+      'reporterUid': reporterUid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    GroupsRemoteConfig.instance.recordWrite('groups_report', 1);
+  }
+}

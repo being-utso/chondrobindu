@@ -66,6 +66,7 @@ class UserProfile {
   final String? pinnedExamId;
   final String? pinnedHomeExamId;
   final List<String> customTimerSubjects;
+  final List<String> groupIds;
   final bool isLoaded;
 
   final bool? _isUniversityStudent;
@@ -112,6 +113,7 @@ class UserProfile {
     this.pinnedExamId,
     this.pinnedHomeExamId,
     this.customTimerSubjects = const [],
+    this.groupIds = const [],
     this.isLoaded = false,
     bool? isUniversityStudent,
     String? major,
@@ -383,6 +385,7 @@ class UserProfile {
           (map['custom_timer_subjects'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
           const [],
       isLoaded: true,
+      groupIds: (map['groupIds'] as List<dynamic>?)?.whereType<String>().toList() ?? const [],
       isUniversityStudent: map['isUniversityStudent'] as bool? ?? (track == InstitutionType.university),
       major: dept,
       hscBatch: batchVal,
@@ -480,6 +483,7 @@ class UserProfile {
       'pinned_home_exam_id': pinnedHomeExamId,
       'customTimerSubjects': customTimerSubjects,
       'custom_timer_subjects': customTimerSubjects,
+      'groupIds': groupIds,
       'isUniversityStudent': isUniversityStudent,
       'is_university_student': isUniversityStudent,
       'profileImageUrl': profileImageUrl,
@@ -531,6 +535,7 @@ class UserProfile {
     bool clearPinnedExamId = false,
     bool clearPinnedHomeExamId = false,
     List<String>? customTimerSubjects,
+    List<String>? groupIds,
     bool? isLoaded,
     bool? isUniversityStudent,
     String? major,
@@ -582,6 +587,7 @@ class UserProfile {
       pinnedExamId: clearPinnedExamId ? null : (pinnedExamId ?? this.pinnedExamId),
       pinnedHomeExamId: clearPinnedHomeExamId ? null : (pinnedHomeExamId ?? this.pinnedHomeExamId),
       customTimerSubjects: customTimerSubjects ?? this.customTimerSubjects,
+      groupIds: groupIds ?? this.groupIds,
       isLoaded: isLoaded ?? this.isLoaded,
     );
   }
