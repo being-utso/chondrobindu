@@ -1,12 +1,12 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:syncfusion_flutter_pdf/pdf.dart';
 
+import '../import/models/import_models.dart';
+import '../import/parsers/mojibake_detector.dart';
+import '../import/services/pdf_text_extraction_service.dart';
 import '../models/syllabus_node.dart';
 import '../services/syllabus_parser_service.dart';
 import 'app_preloader.dart';
@@ -24,6 +24,7 @@ class MultiModalImportSheet extends StatefulWidget {
   final String subtitle;
   final Function(String text) onProcessText;
   final Function(Uint8List imageBytes) onProcessImage;
+  final void Function(String rawText, List<PositionedTextItem> positionedItems)? onProcessPdf;
 
   const MultiModalImportSheet({
     super.key,
@@ -32,6 +33,7 @@ class MultiModalImportSheet extends StatefulWidget {
     required this.subtitle,
     required this.onProcessText,
     required this.onProcessImage,
+    this.onProcessPdf,
   });
 
   static Future<void> show({
@@ -41,6 +43,7 @@ class MultiModalImportSheet extends StatefulWidget {
     required String subtitle,
     required Function(String text) onProcessText,
     required Function(Uint8List imageBytes) onProcessImage,
+    void Function(String rawText, List<PositionedTextItem> positionedItems)? onProcessPdf,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -55,6 +58,7 @@ class MultiModalImportSheet extends StatefulWidget {
         subtitle: subtitle,
         onProcessText: onProcessText,
         onProcessImage: onProcessImage,
+        onProcessPdf: onProcessPdf,
       ),
     );
   }
@@ -91,35 +95,37 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
       if (selectedFiles.isEmpty) return;
 
       final platformFile = selectedFiles.first;
-      final String? filePath = platformFile.path;
-
       setState(() => _isExtractingPdf = true);
 
-      if (filePath == null || filePath.isEmpty) {
-        throw Exception('Could not access selected PDF file path.');
+      final Uint8List bytes = await platformFile.readAsBytes();
+
+      if (bytes.isEmpty) {
+        throw Exception('Could not access selected PDF file.');
       }
 
-      final List<int> bytes = await File(filePath).readAsBytes();
-
-      final PdfDocument pdfDoc = PdfDocument(inputBytes: bytes);
-      final int totalPages = pdfDoc.pages.count;
-      final int endPage = totalPages > 15 ? 15 : totalPages;
-      final PdfTextExtractor extractor = PdfTextExtractor(pdfDoc);
-      final String extractedText = extractor.extractText(
-        startPageIndex: 0,
-        endPageIndex: endPage - 1,
-      );
-      pdfDoc.dispose();
+      final extraction = PdfTextExtractionService.extractFromBytes(bytes);
 
       setState(() => _isExtractingPdf = false);
 
-      if (extractedText.trim().isEmpty) {
-        throw Exception('No readable text content found in selected PDF. If it is a scanned document, please use the Camera / Photo tab.');
+      if (extraction.isGarbled || extraction.rawText.trim().isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: Color(0xFFEF4444),
+              content: Text(MojibakeDetector.unreadablePdfMessage),
+            ),
+          );
+        }
+        return;
       }
 
       if (mounted) {
         Navigator.pop(context);
-        widget.onProcessText(extractedText);
+        if (widget.onProcessPdf != null) {
+          widget.onProcessPdf!(extraction.rawText, extraction.positionedItems);
+        } else {
+          widget.onProcessText(extraction.rawText);
+        }
       }
     } catch (e) {
       setState(() => _isExtractingPdf = false);

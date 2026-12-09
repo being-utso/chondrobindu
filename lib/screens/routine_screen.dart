@@ -6,6 +6,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../core/theme/app_colors.dart';
+import '../import/models/import_models.dart';
+import '../import/parsers/routine_parser.dart';
 import '../models/course_model.dart';
 import '../models/routine_models.dart';
 import '../models/routine_slot_model.dart';
@@ -2326,6 +2328,7 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
   Future<void> _openRoutineReviewBuilder(
     BuildContext context, {
     required String rawText,
+    List<ParsedRoutineSlot>? initialSlots,
     required bool startInGridMode,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> courses,
   }) async {
@@ -2353,6 +2356,7 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
       MaterialPageRoute(
         builder: (_) => RoutineReviewBuilderScreen(
           initialRawText: rawText,
+          initialSlots: initialSlots,
           startInGridMode: startInGridMode,
           isUniversityTrack: isUni,
           availableSubjectNames: availableNames,
@@ -2413,6 +2417,29 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
         _openRoutineReviewBuilder(
           context,
           rawText: text,
+          startInGridMode: false,
+          courses: courses,
+        );
+      },
+      onProcessPdf: (rawText, positionedItems) {
+        final profile = ref.read(userProfileProvider);
+        final availableNames = profile.isUniversityStudent
+            ? courses
+                .map((c) => (c.data()['courseCode'] as String? ?? c.data()['title'] as String? ?? '').trim())
+                .where((s) => s.isNotEmpty)
+                .toList()
+            : (ref.read(activeSyllabusSubjectsStreamProvider).value ?? [])
+                .map((s) => s.title.trim())
+                .where((s) => s.isNotEmpty)
+                .toList();
+        final tableSlots = RoutineParser.parsePositionedItems(
+          positionedItems,
+          knownSubjectNames: availableNames,
+        );
+        _openRoutineReviewBuilder(
+          context,
+          rawText: rawText,
+          initialSlots: tableSlots,
           startInGridMode: false,
           courses: courses,
         );

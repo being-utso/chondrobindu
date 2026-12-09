@@ -14,6 +14,7 @@ import '../../models/routine_slot_model.dart';
 /// 2. Fast Manual Grid Builder (tap any Day × Time cell -> pick subject/course)
 class RoutineReviewBuilderScreen extends StatefulWidget {
   final String initialRawText;
+  final List<ParsedRoutineSlot>? initialSlots;
   final bool startInGridMode;
   final bool isUniversityTrack;
   final List<String> availableSubjectNames;
@@ -23,6 +24,7 @@ class RoutineReviewBuilderScreen extends StatefulWidget {
   const RoutineReviewBuilderScreen({
     super.key,
     this.initialRawText = '',
+    this.initialSlots,
     this.startInGridMode = false,
     required this.isUniversityTrack,
     required this.availableSubjectNames,
@@ -57,8 +59,11 @@ class _RoutineReviewBuilderScreenState extends State<RoutineReviewBuilderScreen>
   @override
   void initState() {
     super.initState();
-    _isGridMode = widget.startInGridMode || widget.initialRawText.trim().isEmpty;
-    if (widget.initialRawText.trim().isNotEmpty) {
+    _isGridMode = widget.startInGridMode ||
+        (widget.initialRawText.trim().isEmpty && (widget.initialSlots == null || widget.initialSlots!.isEmpty));
+    if (widget.initialSlots != null && widget.initialSlots!.isNotEmpty) {
+      _slots = List<ParsedRoutineSlot>.from(widget.initialSlots!);
+    } else if (widget.initialRawText.trim().isNotEmpty) {
       _slots = RoutineParser.parseText(
         widget.initialRawText,
         knownSubjectNames: widget.availableSubjectNames,
