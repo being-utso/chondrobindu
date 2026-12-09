@@ -2444,11 +2444,13 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
           courses: courses,
         );
       },
-      onProcessImage: (bytes) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('On-device OCR (Beta) will be connected in Checkpoint 5.'),
-          ),
+      onProcessImage: (bytes) {},
+      onProcessOcr: (ocrText, bytes) {
+        _openRoutineReviewBuilder(
+          context,
+          rawText: ocrText,
+          startInGridMode: false,
+          courses: courses,
         );
       },
     );

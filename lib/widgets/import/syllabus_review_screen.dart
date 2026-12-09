@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -15,6 +16,8 @@ class SyllabusReviewScreen extends StatefulWidget {
   final String courseCode;
   final String courseTitle;
   final List<SyllabusNode> existingNodes;
+  final bool isOcrBeta;
+  final Uint8List? ocrImageBytes;
   final Future<void> Function(List<SyllabusNode> resultNodes, bool replaceExisting) onSave;
 
   const SyllabusReviewScreen({
@@ -23,6 +26,8 @@ class SyllabusReviewScreen extends StatefulWidget {
     required this.courseCode,
     required this.courseTitle,
     required this.existingNodes,
+    this.isOcrBeta = false,
+    this.ocrImageBytes,
     required this.onSave,
   });
 
@@ -636,14 +641,26 @@ class _SyllabusReviewScreenState extends State<SyllabusReviewScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'RAW INPUT SOURCE',
+            widget.isOcrBeta ? 'RAW OCR TEXT (BETA • ENGLISH ONLY)' : 'RAW INPUT SOURCE',
             style: GoogleFonts.jetBrainsMono(
-              color: colors.textMuted,
+              color: widget.isOcrBeta ? colors.secondary : colors.textMuted,
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
             ),
           ),
+          if (widget.ocrImageBytes != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                widget.ocrImageBytes!,
+                height: 110,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Expanded(
             child: Container(

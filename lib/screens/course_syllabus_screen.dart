@@ -498,11 +498,22 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
       title: 'Import Course Syllabus',
       subtitle: 'Paste syllabus text or upload a text-layer PDF outline',
       onProcessText: (text) => _processSyllabusText(text, existingNodes),
-      onProcessImage: (bytes) => _processSyllabusImage(bytes),
+      onProcessImage: (bytes) {},
+      onProcessOcr: (ocrText, bytes) => _processSyllabusText(
+        ocrText,
+        existingNodes,
+        isOcrBeta: true,
+        ocrImageBytes: bytes,
+      ),
     );
   }
 
-  Future<void> _processSyllabusText(String rawText, List<SyllabusNode> existingNodes) async {
+  Future<void> _processSyllabusText(
+    String rawText,
+    List<SyllabusNode> existingNodes, {
+    bool isOcrBeta = false,
+    Uint8List? ocrImageBytes,
+  }) async {
     final trimmed = rawText.trim();
     if (trimmed.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -524,6 +535,8 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
           courseCode: courseCode,
           courseTitle: courseCode,
           existingNodes: existingNodes,
+          isOcrBeta: isOcrBeta,
+          ocrImageBytes: ocrImageBytes,
           onSave: (resultNodes, replaceExisting) async {
             await _saveSyllabusToFirestore(resultNodes);
             if (!mounted) return;
@@ -573,16 +586,6 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> _processSyllabusImage(Uint8List imageBytes) async {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('On-device OCR (Beta) will be connected in Checkpoint 5.'),
-        ),
-      );
-    }
   }
 
   /// TASK 2: Add Sub-section (Folder) Dialog

@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../import/config/import_feature_flags.dart';
 import '../import/models/import_models.dart';
 import '../import/parsers/mojibake_detector.dart';
+import '../import/services/ocr_service.dart';
 import '../import/services/pdf_text_extraction_service.dart';
 import '../models/syllabus_node.dart';
 import '../services/syllabus_parser_service.dart';
@@ -25,6 +27,7 @@ class MultiModalImportSheet extends StatefulWidget {
   final Function(String text) onProcessText;
   final Function(Uint8List imageBytes) onProcessImage;
   final void Function(String rawText, List<PositionedTextItem> positionedItems)? onProcessPdf;
+  final void Function(String ocrText, Uint8List imageBytes)? onProcessOcr;
 
   const MultiModalImportSheet({
     super.key,
@@ -34,6 +37,7 @@ class MultiModalImportSheet extends StatefulWidget {
     required this.onProcessText,
     required this.onProcessImage,
     this.onProcessPdf,
+    this.onProcessOcr,
   });
 
   static Future<void> show({
@@ -44,6 +48,7 @@ class MultiModalImportSheet extends StatefulWidget {
     required Function(String text) onProcessText,
     required Function(Uint8List imageBytes) onProcessImage,
     void Function(String rawText, List<PositionedTextItem> positionedItems)? onProcessPdf,
+    void Function(String ocrText, Uint8List imageBytes)? onProcessOcr,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -59,6 +64,7 @@ class MultiModalImportSheet extends StatefulWidget {
         onProcessText: onProcessText,
         onProcessImage: onProcessImage,
         onProcessPdf: onProcessPdf,
+        onProcessOcr: onProcessOcr,
       ),
     );
   }
@@ -71,6 +77,7 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
   late TabController _tabController;
   final TextEditingController _textController = TextEditingController();
   bool _isExtractingPdf = false;
+  bool _isRunningOcr = false;
 
   @override
   void initState() {
@@ -141,22 +148,53 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
   }
 
   Future<void> _pickImage(ImageSource source) async {
+    if (!ImportFeatureFlags.enableBetaOcr) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enable Photo OCR (BETA) below to scan images on-device.'),
+        ),
+      );
+      return;
+    }
+
     try {
       final picker = ImagePicker();
       final pickedFile = await picker.pickImage(source: source);
       if (pickedFile == null) return;
 
       final bytes = await pickedFile.readAsBytes();
+      setState(() => _isRunningOcr = true);
+
+      final ocrText = await OcrService.recognizeText(bytes);
+      setState(() => _isRunningOcr = false);
+
+      if (ocrText.trim().isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: Color(0xFFEF4444),
+              content: Text('No readable English text detected in this photo. Try pasting text directly.'),
+            ),
+          );
+        }
+        return;
+      }
+
       if (mounted) {
         Navigator.pop(context);
-        widget.onProcessImage(bytes);
+        if (widget.onProcessOcr != null) {
+          widget.onProcessOcr!(ocrText, bytes);
+        } else {
+          widget.onProcessText(ocrText);
+        }
       }
     } catch (e) {
+      setState(() => _isRunningOcr = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFEF4444),
-            content: Text('Failed to capture photo: $e'),
+            content: Text('On-device OCR failed: $e'),
           ),
         );
       }
@@ -380,83 +418,144 @@ class _MultiModalImportSheetState extends State<MultiModalImportSheet> with Sing
   }
 
   Widget _buildCameraTab(Color accentColor, Color surfaceColor, Color borderColor, Color secondaryText) {
-    return Row(
-      children: [
-        Expanded(
-          child: InkWell(
-            onTap: () => _pickImage(ImageSource.camera),
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: surfaceColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: borderColor, width: 1.0),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.photo_camera_rounded, color: accentColor, size: 28),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Take a Photo',
-                    style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Capture printed outline or routine sheet',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(color: secondaryText, fontSize: 11),
-                  ),
-                ],
-              ),
+    if (_isRunningOcr) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AppPreloader(size: 36, strokeWidth: 3, color: accentColor),
+            const SizedBox(height: 16),
+            Text(
+              'Running on-device OCR (BETA)...',
+              style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5),
             ),
+            const SizedBox(height: 4),
+            Text(
+              'English text only • Processed 100% locally',
+              style: GoogleFonts.jetBrainsMono(color: secondaryText, fontSize: 11),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        // Beta Flag Toggle & Disclaimer Banner
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: surfaceColor,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  'BETA',
+                  style: GoogleFonts.jetBrainsMono(
+                    color: accentColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'On-device OCR (English only; Bangla not supported)',
+                  style: GoogleFonts.plusJakartaSans(color: secondaryText, fontSize: 11),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Switch(
+                value: ImportFeatureFlags.enableBetaOcr,
+                activeThumbColor: accentColor,
+                onChanged: (v) async {
+                  await ImportFeatureFlags.setBetaOcr(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(height: 10),
         Expanded(
-          child: InkWell(
-            onTap: () => _pickImage(ImageSource.gallery),
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: surfaceColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: borderColor, width: 1.0),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () => _pickImage(ImageSource.camera),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+                      color: surfaceColor,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: borderColor, width: 1.0),
                     ),
-                    child: const Icon(Icons.photo_library_rounded, color: Color(0xFF10B981), size: 28),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.photo_camera_rounded, color: accentColor, size: 24),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Take a Photo',
+                          style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'From Gallery',
-                    style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Select screenshot or saved timetable image',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(color: secondaryText, fontSize: 11),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: InkWell(
+                  onTap: () => _pickImage(ImageSource.gallery),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: surfaceColor,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: borderColor, width: 1.0),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.photo_library_rounded, color: Color(0xFF10B981), size: 24),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'From Gallery',
+                          style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

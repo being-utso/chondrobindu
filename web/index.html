@@ -140,6 +140,16 @@
       document.body.style.background = "transparent";
     }
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <script>
+    window.chondrobinduRunOcr = async function(dataUrl) {
+      if (typeof Tesseract === "undefined") {
+        throw new Error("Tesseract.js is still loading or blocked offline.");
+      }
+      const res = await Tesseract.recognize(dataUrl, "eng");
+      return (res && res.data && res.data.text) ? res.data.text : "";
+    };
+  </script>
 </head>
 <body>
   <picture id="splash">
