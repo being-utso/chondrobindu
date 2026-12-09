@@ -8,6 +8,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart' show isSameDay;
 
+import '../groups/config/groups_remote_config.dart';
+import '../groups/providers/groups_providers.dart';
+import '../groups/widgets/groups_home_screen.dart';
 import '../models/routine_models.dart' show HolidaySettings, AttendanceRecord, AttendanceStatus;
 import '../models/study_session_model.dart';
 import '../providers/firestore_providers.dart';
@@ -1231,7 +1234,18 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     final recentSessions = deduplicateSessions(recentSessionsAsync.value ?? []);
     final profile = ref.watch(liveUserProfileProvider).value ?? ref.watch(userProfileProvider);
     final isUni = profile?.isUniversityStudent == true || profile?.institutionType == InstitutionType.university;
-    final effectiveCategoryTab = (isUni && _desktopCategoryTab == 'Performance') ? 'Overview' : _desktopCategoryTab;
+    final showGroupsFlag = GroupsRemoteConfig.instance.groupsEnabled;
+    if (showGroupsFlag && ref.watch(insightsShowGroupsProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _desktopCategoryTab = 'Groups');
+          ref.read(insightsShowGroupsProvider.notifier).state = false;
+        }
+      });
+    }
+    final effectiveCategoryTab = (!showGroupsFlag && _desktopCategoryTab == 'Groups')
+        ? 'Overview'
+        : ((isUni && _desktopCategoryTab == 'Performance') ? 'Overview' : _desktopCategoryTab);
 
     final coursesAsync = ref.watch(coursesStreamProvider);
     final enrolledCourses = coursesAsync.value ?? [];
@@ -1327,6 +1341,14 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                   _buildDesktopPerformanceLedger(colors),
                 ] else if (effectiveCategoryTab == 'CGPA Forecaster') ...[
                   _buildDesktopCgpaForecasterWorkspace(colors, isDesktop: true),
+                ] else if (effectiveCategoryTab == 'Groups' && showGroupsFlag) ...[
+                  SizedBox(
+                    height: 680,
+                    child: GroupsHomeScreen(
+                      embedded: true,
+                      isTabVisible: ref.watch(navigationIndexProvider) == 5 && effectiveCategoryTab == 'Groups',
+                    ),
+                  ),
                 ] else ...[
                   // Default 'Overview'
                   _buildDesktopTopKpis(colors, sessions, profile, recentSessions),
@@ -1521,9 +1543,12 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 
   Widget _buildDesktopAnalyticsSubNav(ChondrobinduThemeColors colors, bool isUni) {
-    final categories = isUni
-        ? ['Overview', 'Time', 'Subjects', 'CGPA Forecaster']
-        : ['Overview', 'Time', 'Subjects', 'Performance'];
+    final categories = [
+      ...(isUni
+          ? ['Overview', 'Time', 'Subjects', 'CGPA Forecaster']
+          : ['Overview', 'Time', 'Subjects', 'Performance']),
+      if (GroupsRemoteConfig.instance.groupsEnabled) 'Groups',
+    ];
     final periods = [
       (InsightPeriod.day, 'Day'),
       (InsightPeriod.week, 'Week'),
@@ -1732,7 +1757,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           ],
         );
 
-        final showPeriodControls = _desktopCategoryTab != 'CGPA Forecaster';
+        final showPeriodControls =
+            _desktopCategoryTab != 'CGPA Forecaster' && _desktopCategoryTab != 'Groups';
 
         if (isNarrow) {
           return Column(
@@ -2223,7 +2249,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
             ],
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
 
           if (sessions.isEmpty)
             SizedBox(
@@ -3368,7 +3394,18 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     final recentSessions = deduplicateSessions(recentSessionsAsync.value ?? []);
     final profile = ref.watch(liveUserProfileProvider).value ?? ref.watch(userProfileProvider);
     final isUni = profile?.isUniversityStudent == true || profile?.institutionType == InstitutionType.university;
-    final effectiveCategoryTab = (isUni && _desktopCategoryTab == 'Performance') ? 'Overview' : _desktopCategoryTab;
+    final showGroupsFlag = GroupsRemoteConfig.instance.groupsEnabled;
+    if (showGroupsFlag && ref.watch(insightsShowGroupsProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _desktopCategoryTab = 'Groups');
+          ref.read(insightsShowGroupsProvider.notifier).state = false;
+        }
+      });
+    }
+    final effectiveCategoryTab = (!showGroupsFlag && _desktopCategoryTab == 'Groups')
+        ? 'Overview'
+        : ((isUni && _desktopCategoryTab == 'Performance') ? 'Overview' : _desktopCategoryTab);
 
     final coursesAsync = ref.watch(coursesStreamProvider);
     final enrolledCourses = coursesAsync.value ?? [];
@@ -3389,7 +3426,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
               _buildMobileSubNav(colors, isUni),
 
-              if (effectiveCategoryTab != 'CGPA Forecaster') ...[
+              if (effectiveCategoryTab != 'CGPA Forecaster' && effectiveCategoryTab != 'Groups') ...[
                 const SizedBox(height: 12),
                 _buildMobilePeriodSelectorAndStepper(colors, isUni),
               ],
@@ -3414,6 +3451,14 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 _buildDesktopPerformanceLedger(colors),
               ] else if (effectiveCategoryTab == 'CGPA Forecaster') ...[
                 _buildDesktopCgpaForecasterWorkspace(colors, isDesktop: false),
+              ] else if (effectiveCategoryTab == 'Groups' && GroupsRemoteConfig.instance.groupsEnabled) ...[
+                SizedBox(
+                  height: 540,
+                  child: GroupsHomeScreen(
+                    embedded: true,
+                    isTabVisible: ref.watch(navigationIndexProvider) == 5 && effectiveCategoryTab == 'Groups',
+                  ),
+                ),
               ] else ...[
                 // Default 'Overview'
                 _buildMobileTopKpis(colors, sessions, profile),
@@ -3532,9 +3577,12 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 
   Widget _buildMobileSubNav(ChondrobinduThemeColors colors, bool isUni) {
-    final categories = isUni
-        ? ['Overview', 'Time', 'Subjects', 'CGPA Forecaster']
-        : ['Overview', 'Time', 'Subjects', 'Performance'];
+    final categories = [
+      ...(isUni
+          ? ['Overview', 'Time', 'Subjects', 'CGPA Forecaster']
+          : ['Overview', 'Time', 'Subjects', 'Performance']),
+      if (GroupsRemoteConfig.instance.groupsEnabled) 'Groups',
+    ];
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,

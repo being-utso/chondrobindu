@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../core/theme/app_colors.dart';
+import '../groups/config/groups_remote_config.dart';
+import '../groups/widgets/home_study_groups_card.dart';
 import '../models/assessment_model.dart';
 import '../models/course_model.dart';
 import '../providers/analytics_provider.dart';
@@ -68,6 +70,11 @@ class HomeScreen extends ConsumerWidget {
 
                 // TIER 1: Full-Width 3-Card KPI Row
                 _buildTier1KpiRow(ref, colors, isDark, profile, isTablet),
+
+                if (GroupsRemoteConfig.instance.groupsEnabled) ...[
+                  const SizedBox(height: 16.0),
+                  const HomeStudyGroupsCard(),
+                ],
 
                 const SizedBox(height: 24.0),
 
@@ -1353,7 +1360,7 @@ class HomeScreen extends ConsumerWidget {
               InkWell(
                 onTap: () {
                   SafeHaptics.selectionClick();
-                  ref.read(navigationIndexProvider.notifier).state = 4; // Planner
+                  ref.read(navigationIndexProvider.notifier).state = 3; // Planner
                 },
                 child: Text(
                   'View All →',

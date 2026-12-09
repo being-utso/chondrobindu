@@ -6,7 +6,6 @@ import 'package:chondrobindu/models/routine_models.dart';
 import 'package:chondrobindu/services/exam_service.dart';
 import 'package:chondrobindu/screens/main_nav.dart';
 import 'package:chondrobindu/screens/journal_screen.dart';
-import 'package:chondrobindu/groups/widgets/groups_home_screen.dart';
 import 'package:chondrobindu/providers/user_profile_provider.dart';
 import 'package:chondrobindu/providers/nav_provider.dart';
 import 'package:chondrobindu/providers/journal_provider.dart';
@@ -23,8 +22,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
 
-  group('Mobile Bottom Navigation Bar 5-Tab Tests', () {
-    testWidgets('renders all 5 navigation destinations including Groups on compact mobile viewport (360dp)', (tester) async {
+  group('Mobile Bottom Navigation Bar 6-Tab Tests', () {
+    testWidgets('renders all 6 navigation destinations including Journal on compact mobile viewport (360dp)', (tester) async {
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -65,30 +64,31 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Verify all 5 tabs exist in the NavigationBar
+      // Verify all 6 tabs exist in the NavigationBar
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.text('Home'), findsWidgets);
       expect(find.text('Syllabus'), findsWidgets);
       expect(find.text('Timer'), findsWidgets);
-      expect(find.text('Groups'), findsWidgets);
       expect(find.text('Planner'), findsWidgets);
+      expect(find.text('Journal'), findsWidgets);
+      expect(find.text('Insights'), findsWidgets);
 
-      // Tap the Groups tab destination (index 3)
-      await tester.tap(find.text('Groups'));
+      // Tap the Journal tab destination (index 4)
+      await tester.tap(find.text('Journal'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(
         find.descendant(
           of: find.byType(NavigationBar),
-          matching: find.byIcon(Icons.groups_rounded),
+          matching: find.byIcon(Icons.auto_stories_rounded),
         ),
         findsOneWidget,
       );
-      expect(find.byType(GroupsHomeScreen), findsOneWidget);
+      expect(find.byType(JournalScreen), findsOneWidget);
     });
 
-    testWidgets('top app bar journal icon opens JournalScreen', (tester) async {
+    testWidgets('top app bar journal icon jumps to Journal tab at index 4', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -107,19 +107,24 @@ void main() {
         hscGroup: 'Science',
       );
 
+      final container = ProviderContainer(
+        overrides: [
+          userProfileProvider.overrideWith((ref) => FakeUserProfileNotifier(testProfile)),
+          navigationIndexProvider.overrideWith((ref) => 0),
+          journalStreamProvider.overrideWith((ref) => Stream.value([])),
+          notesStreamProvider.overrideWith((ref) => Stream.value([])),
+          universityCoursesStreamProvider.overrideWith((ref) => Stream.value([])),
+          holidaySettingsStreamProvider.overrideWith((ref) => Stream.value(HolidaySettings.defaultSettings)),
+          upcomingAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
+          coursesStreamProvider.overrideWith((ref) => Stream.value([])),
+          examsStreamProvider.overrideWith((ref) => Stream.value([])),
+        ],
+      );
+      addTearDown(container.dispose);
+
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            userProfileProvider.overrideWith((ref) => FakeUserProfileNotifier(testProfile)),
-            navigationIndexProvider.overrideWith((ref) => 0),
-            journalStreamProvider.overrideWith((ref) => Stream.value([])),
-            notesStreamProvider.overrideWith((ref) => Stream.value([])),
-            universityCoursesStreamProvider.overrideWith((ref) => Stream.value([])),
-            holidaySettingsStreamProvider.overrideWith((ref) => Stream.value(HolidaySettings.defaultSettings)),
-            upcomingAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
-            coursesStreamProvider.overrideWith((ref) => Stream.value([])),
-            examsStreamProvider.overrideWith((ref) => Stream.value([])),
-          ],
+        UncontrolledProviderScope(
+          container: container,
           child: const MaterialApp(
             home: MainNavigationScreen(),
           ),
@@ -129,13 +134,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Tap top app bar Journal shortcut icon
       final journalTopBarBtn = find.byTooltip('Academic Journal');
       expect(journalTopBarBtn, findsOneWidget);
       await tester.tap(journalTopBarBtn);
-      await tester.pumpAndSettle();
+      await tester.pump();
 
-      expect(find.byType(JournalScreen), findsOneWidget);
+      expect(container.read(navigationIndexProvider), 4);
     });
   });
 }

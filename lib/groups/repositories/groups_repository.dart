@@ -402,6 +402,29 @@ class GroupsRepository {
     }
   }
 
+  /// Fetches a single cached snapshot of `groups/{gid}/live/state` via `get()`
+  /// (used by Home and Timer — zero live listeners).
+  Future<List<LiveMemberState>> getGroupLiveSnapshotOnce(String gid) async {
+    final db = _db;
+    if (db == null || gid.isEmpty) return const [];
+    try {
+      final snap = await db.collection('groups').doc(gid).collection('live').doc('state').get();
+      GroupsRemoteConfig.instance.recordRead('group_live_once', 1);
+      final data = snap.data();
+      if (data == null) return const <LiveMemberState>[];
+      final list = <LiveMemberState>[];
+      data.forEach((key, val) {
+        if (val is Map<String, dynamic>) {
+          list.add(LiveMemberState.fromMap(key, val));
+        }
+      });
+      return list;
+    } catch (e) {
+      _handleFirestoreError(e);
+      return const [];
+    }
+  }
+
   /// Attaches a real-time listener ONLY to the currently visible group's live doc.
   Stream<List<LiveMemberState>> watchLiveMembers(String gid) {
     final db = _db;

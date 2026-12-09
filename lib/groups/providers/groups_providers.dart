@@ -40,6 +40,19 @@ final activeGroupLiveMembersProvider =
 /// Locally blocked member UIDs (hidden in Live and Leaderboard views, $0 cost).
 final blockedGroupUserIdsProvider = StateProvider<Set<String>>((ref) => const {});
 
+/// Controls whether Insights opens directly to its embedded Groups sub-tab.
+final insightsShowGroupsProvider = StateProvider<bool>((ref) => false);
+
+/// Optional deep-linked invite code to pre-fill Join dialog in Insights -> Groups.
+final pendingGroupInviteCodeProvider = StateProvider<String?>((ref) => null);
+
+/// Cached live members for the user's top group (used on Home & Timer, zero live listeners).
+final cachedTopGroupLiveMembersProvider = FutureProvider<List<LiveMemberState>>((ref) async {
+  final groups = await ref.watch(myGroupsProvider.future);
+  if (groups.isEmpty) return const [];
+  return ref.read(groupsRepositoryProvider).getGroupLiveSnapshotOnce(groups.first.gid);
+});
+
 /// Cached personal stats summary (`users/{uid}/stats/summary`).
 final personalStatsSummaryProvider = FutureProvider<PersonalStatsSummary>((ref) async {
   final profile = ref.watch(userProfileProvider);

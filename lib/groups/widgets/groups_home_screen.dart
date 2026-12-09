@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../providers/nav_provider.dart';
 import '../config/groups_remote_config.dart';
 import '../models/study_group_models.dart';
 import '../providers/groups_providers.dart';
@@ -15,9 +14,16 @@ import 'group_detail_view.dart';
 /// Groups Workspace:
 /// - Desktop (>= 860px): Master-detail split (group list on left, active [GroupDetailView] on right).
 /// - Mobile (< 860px): Group list -> taps push a dedicated [GroupDetailView] page.
-/// - Attaches live Firestore listener ONLY to the currently visible group while Groups tab is active.
+/// - Attaches live Firestore listener ONLY to the currently visible group while active.
 class GroupsHomeScreen extends ConsumerStatefulWidget {
-  const GroupsHomeScreen({super.key});
+  final bool embedded;
+  final bool isTabVisible;
+
+  const GroupsHomeScreen({
+    super.key,
+    this.embedded = false,
+    this.isTabVisible = true,
+  });
 
   @override
   ConsumerState<GroupsHomeScreen> createState() => _GroupsHomeScreenState();
@@ -37,10 +43,22 @@ class _GroupsHomeScreenState extends ConsumerState<GroupsHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final isGroupsTabActive = ref.watch(navigationIndexProvider) == 3;
+    final isGroupsTabActive = widget.isTabVisible;
     final groupsAsync = ref.watch(myGroupsProvider);
     final summaryAsync = ref.watch(personalStatsSummaryProvider);
+    final pendingCode = ref.watch(pendingGroupInviteCodeProvider);
     final now = DateTime.now();
+
+    if (pendingCode != null && pendingCode.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        ref.read(pendingGroupInviteCodeProvider.notifier).state = null;
+        if (!mounted) return;
+        final joined = await JoinGroupByCodeDialog.show(context, initialCode: pendingCode);
+        if (joined != null && mounted) {
+          setState(() => _selectedDesktopGroup = joined);
+        }
+      });
+    }
 
     if (!GroupsRemoteConfig.instance.groupsEnabled) {
       return Scaffold(

@@ -4,8 +4,14 @@ import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/providers/groups_providers.dart';
 import 'package:chondrobindu/groups/utils/study_clock.dart';
 import 'package:chondrobindu/groups/widgets/groups_home_screen.dart';
+import 'package:chondrobindu/groups/widgets/home_study_groups_card.dart';
+import 'package:chondrobindu/groups/widgets/timer_group_broadcast_bar.dart';
+import 'package:chondrobindu/providers/firestore_providers.dart';
+import 'package:chondrobindu/providers/journal_provider.dart';
 import 'package:chondrobindu/providers/nav_provider.dart';
 import 'package:chondrobindu/providers/user_profile_provider.dart';
+import 'package:chondrobindu/screens/insights_screen.dart';
+import 'package:chondrobindu/services/exam_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,6 +152,187 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Discover Public Groups'), findsOneWidget);
       expect(find.textContaining('No study groups yet'), findsOneWidget);
+    });
+  });
+
+  group('Study Groups Relocation & Remote Config Flag Gating', () {
+    final now = DateTime.now();
+    final dk = StudyClock.dayKey(now);
+    final wk = StudyClock.weekKey(now);
+    final mk = StudyClock.monthKey(now);
+
+    const testGroup = StudyGroup(
+      gid: 'g1',
+      name: 'BUET EEE 23',
+      description: 'Focus quietly together.',
+      visibility: GroupVisibility.public,
+      ownerUid: 'u1',
+      memberCount: 2,
+      cap: 30,
+      trackTag: 'university',
+      inviteCode: 'EEE23A',
+    );
+
+    final liveMembers = [
+      LiveMemberState(
+        uid: 'u1',
+        n: 'Utso',
+        presence: LivePresence(
+          run: true,
+          sub: 'EEE 101',
+          sa: now.subtract(const Duration(minutes: 25)),
+          exp: now.add(const Duration(minutes: 35)),
+        ),
+        totals: LiveTotals(d: 1800, dk: dk, w: 3600, wk: wk, m: 7200, mk: mk),
+        streak: LiveStreak(s: 5, ls: dk),
+      ),
+      LiveMemberState(
+        uid: 'u2',
+        n: 'Ayan',
+        presence: const LivePresence(run: false),
+        totals: LiveTotals(d: 900, dk: dk, w: 1800, wk: wk, m: 3600, mk: mk),
+        streak: LiveStreak(s: 2, ls: dk),
+      ),
+    ];
+
+    testWidgets('groupsEnabled == false hides HomeStudyGroupsCard, TimerGroupBroadcastBar, and Insights Groups tab',
+        (tester) async {
+      GroupsRemoteConfig.instance.groupsEnabled = false;
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const profile = UserProfile(
+        uid: 'u1',
+        displayName: 'Utso',
+        isLoaded: true,
+        isUniversityStudent: true,
+        groupIds: ['g1'],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            liveUserProfileProvider.overrideWith((ref) => Stream.value(profile)),
+            myGroupsProvider.overrideWith((ref) async => [testGroup]),
+            cachedTopGroupLiveMembersProvider.overrideWith((ref) async => liveMembers),
+            personalStatsSummaryProvider.overrideWith(
+              (ref) async => PersonalStatsSummary(d: 1800, dk: dk, w: 3600, wk: wk, m: 7200, mk: mk, s: 5, ls: dk),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  HomeStudyGroupsCard(),
+                  TimerGroupBroadcastBar(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.text('Study Groups'), findsNothing);
+      expect(find.text('Join or create a group'), findsNothing);
+      expect(find.text('Broadcast to'), findsNothing);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            liveUserProfileProvider.overrideWith((ref) => Stream.value(profile)),
+            studySessionsRangeStreamProvider.overrideWith((ref, param) => Stream.value([])),
+            recentStudySessionsStreamProvider.overrideWith((ref) => Stream.value([])),
+            coursesStreamProvider.overrideWith((ref) => Stream.value([])),
+            journalStreamProvider.overrideWith((ref) => Stream.value([])),
+            attendanceRecordsStreamProvider.overrideWith((ref) => Stream.value([])),
+            examsStreamProvider.overrideWith((ref) => Stream.value([])),
+            upcomingAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const InsightsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Groups'), findsNothing);
+    });
+
+    testWidgets('groupsEnabled == true renders HomeStudyGroupsCard empty CTA & populated state + TimerGroupBroadcastBar',
+        (tester) async {
+      GroupsRemoteConfig.instance.groupsEnabled = true;
+
+      const emptyProfile = UserProfile(
+        uid: 'u1',
+        displayName: 'Utso',
+        isLoaded: true,
+        groupIds: [],
+      );
+
+      // 1. Empty state on HomeStudyGroupsCard
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(emptyProfile)),
+            myGroupsProvider.overrideWith((ref) async => []),
+            cachedTopGroupLiveMembersProvider.overrideWith((ref) async => []),
+            personalStatsSummaryProvider.overrideWith((ref) async => const PersonalStatsSummary()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(body: HomeStudyGroupsCard()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Join or create a group'), findsOneWidget);
+
+      // 2. Populated state on HomeStudyGroupsCard & TimerGroupBroadcastBar
+      const activeProfile = UserProfile(
+        uid: 'u1',
+        displayName: 'Utso',
+        isLoaded: true,
+        groupIds: ['g1'],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(activeProfile)),
+            myGroupsProvider.overrideWith((ref) async => [testGroup]),
+            cachedTopGroupLiveMembersProvider.overrideWith((ref) async => liveMembers),
+            personalStatsSummaryProvider.overrideWith(
+              (ref) async => PersonalStatsSummary(d: 1800, dk: dk, w: 3600, wk: wk, m: 7200, mk: mk, s: 5, ls: dk),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  HomeStudyGroupsCard(),
+                  SizedBox(height: 12),
+                  TimerGroupBroadcastBar(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('BUET EEE 23'), findsWidgets);
+      expect(find.textContaining('studying now'), findsOneWidget);
+      expect(find.textContaining('Rank #1'), findsOneWidget);
+      expect(find.textContaining('5d streak'), findsOneWidget);
+      expect(find.text('Broadcast to:'), findsOneWidget);
     });
   });
 }

@@ -216,12 +216,14 @@ class _CreateGroupDialogState extends ConsumerState<CreateGroupDialog> {
 }
 
 class JoinGroupByCodeDialog extends ConsumerStatefulWidget {
-  const JoinGroupByCodeDialog({super.key});
+  final String? initialCode;
 
-  static Future<StudyGroup?> show(BuildContext context) {
+  const JoinGroupByCodeDialog({super.key, this.initialCode});
+
+  static Future<StudyGroup?> show(BuildContext context, {String? initialCode}) {
     return showDialog<StudyGroup>(
       context: context,
-      builder: (_) => const JoinGroupByCodeDialog(),
+      builder: (_) => JoinGroupByCodeDialog(initialCode: initialCode),
     );
   }
 
@@ -230,9 +232,15 @@ class JoinGroupByCodeDialog extends ConsumerStatefulWidget {
 }
 
 class _JoinGroupByCodeDialogState extends ConsumerState<JoinGroupByCodeDialog> {
-  final _codeCtrl = TextEditingController();
+  late final TextEditingController _codeCtrl;
   bool _submitting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _codeCtrl = TextEditingController(text: widget.initialCode?.trim().toUpperCase() ?? '');
+  }
 
   @override
   void dispose() {

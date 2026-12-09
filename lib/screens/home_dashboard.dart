@@ -12,6 +12,8 @@ import 'package:intl/intl.dart';
 import '../core/constants/group_constants.dart';
 import '../core/constants/quotes_data.dart';
 import '../core/theme/app_colors.dart';
+import '../groups/config/groups_remote_config.dart';
+import '../groups/widgets/home_study_groups_card.dart';
 import '../models/assessment_model.dart';
 import '../models/course_model.dart';
 import '../models/exam_model.dart';
@@ -26,7 +28,6 @@ import '../services/syllabus_factory.dart';
 import '../utils/safe_haptics.dart';
 import '../widgets/app_preloader.dart';
 import 'attendance_matrix_screen.dart';
-import 'insights_screen.dart';
 import 'journal_screen.dart';
 import 'routine_screen.dart';
 import 'term_performance_screen.dart';
@@ -626,6 +627,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
                   // 2. TOP KPI METRIC ROW (3 Bento Cards)
                   _buildTopKpiRow(colors, userProfile, todaysFocusMinutes, currentStreak, weeklyTrend),
+                  if (GroupsRemoteConfig.instance.groupsEnabled) ...[
+                    const SizedBox(height: 16),
+                    const HomeStudyGroupsCard(),
+                  ],
                   const SizedBox(height: 24),
 
                   // 3. MAIN 12-COLUMN ASYMMETRIC BENTO GRID (7 Cols Left / 5 Cols Right)
@@ -2741,10 +2746,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     colors: colors,
                     onTap: () {
                       SafeHaptics.lightImpact();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const JournalScreen()),
-                      );
+                      ref.read(navigationIndexProvider.notifier).state = 4;
                     },
                   ),
                 ),
@@ -2785,7 +2787,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     icon: Icons.insert_chart_outlined_rounded,
                     iconColor: colors.primary,
                     colors: colors,
-                    onTap: () => ref.read(navigationIndexProvider.notifier).state = 4,
+                    onTap: () => ref.read(navigationIndexProvider.notifier).state = 3,
                   ),
                 ),
               ],
@@ -2811,10 +2813,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     icon: Icons.analytics_outlined,
                     iconColor: colors.secondary,
                     colors: colors,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const InsightsScreen()),
-                    ),
+                    onTap: () => ref.read(navigationIndexProvider.notifier).state = 5,
                   ),
                 ),
               ],
