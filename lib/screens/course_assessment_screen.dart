@@ -2004,11 +2004,13 @@ class _CourseAssessmentScreenState extends ConsumerState<CourseAssessmentScreen>
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: colors.surfaceBorder),
             ),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: 8,
-              spacing: 12,
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 8,
+                spacing: 12,
               children: [
                 // Weightage Input
                 Row(
@@ -2100,6 +2102,7 @@ class _CourseAssessmentScreenState extends ConsumerState<CourseAssessmentScreen>
                   ],
                 ),
               ],
+            ),
             ),
           ),
           const SizedBox(height: 12),

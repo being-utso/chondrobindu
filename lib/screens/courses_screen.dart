@@ -1121,11 +1121,13 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colors.surfaceBorder, width: 1),
       ),
-      child: Wrap(
-        spacing: 20,
-        runSpacing: 16,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        alignment: WrapAlignment.spaceBetween,
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: 20,
+          runSpacing: 16,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
         children: [
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -1197,6 +1199,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

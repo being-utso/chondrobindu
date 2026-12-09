@@ -4469,24 +4469,27 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           const SizedBox(height: 10),
 
           // Diurnal Split Badges from Stitch Mobile Spec
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Text(
-                'Morning (${morningHrs.toStringAsFixed(1)}h)',
-                style: GoogleFonts.jetBrainsMono(color: colors.success, fontSize: 10),
-              ),
-              Text(
-                'Midday (${middayHrs.toStringAsFixed(1)}h)',
-                style: GoogleFonts.jetBrainsMono(color: colors.secondary, fontSize: 10),
-              ),
-              Text(
-                'Night Flow (${nightHrs.toStringAsFixed(1)}h)',
-                style: GoogleFonts.jetBrainsMono(color: colors.primary, fontSize: 10),
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Morning (${morningHrs.toStringAsFixed(1)}h)',
+                  style: GoogleFonts.jetBrainsMono(color: colors.success, fontSize: 10),
+                ),
+                Text(
+                  'Midday (${middayHrs.toStringAsFixed(1)}h)',
+                  style: GoogleFonts.jetBrainsMono(color: colors.secondary, fontSize: 10),
+                ),
+                Text(
+                  'Night Flow (${nightHrs.toStringAsFixed(1)}h)',
+                  style: GoogleFonts.jetBrainsMono(color: colors.primary, fontSize: 10),
+                ),
+              ],
+            ),
           ),
         ],
       ),

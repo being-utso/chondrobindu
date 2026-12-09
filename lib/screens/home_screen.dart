@@ -721,27 +721,30 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: 10),
 
           // Daily mean and session avg
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Daily Mean: ', style: GoogleFonts.jetBrainsMono(fontSize: 11, color: colors.textMuted)),
-                  Text(dailyMeanStr, style: GoogleFonts.jetBrainsMono(fontSize: 11, fontWeight: FontWeight.bold, color: colors.primary)),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Session Avg: ', style: GoogleFonts.jetBrainsMono(fontSize: 11, color: colors.textMuted)),
-                  Text(sessionAvgStr, style: GoogleFonts.jetBrainsMono(fontSize: 11, fontWeight: FontWeight.bold, color: colors.textPrimary)),
-                ],
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Daily Mean: ', style: GoogleFonts.jetBrainsMono(fontSize: 11, color: colors.textMuted)),
+                    Text(dailyMeanStr, style: GoogleFonts.jetBrainsMono(fontSize: 11, fontWeight: FontWeight.bold, color: colors.primary)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Session Avg: ', style: GoogleFonts.jetBrainsMono(fontSize: 11, color: colors.textMuted)),
+                    Text(sessionAvgStr, style: GoogleFonts.jetBrainsMono(fontSize: 11, fontWeight: FontWeight.bold, color: colors.textPrimary)),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -823,45 +826,48 @@ class HomeScreen extends ConsumerWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           // Header row
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.school_rounded, color: colors.primary, size: 20),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.school_rounded, color: colors.primary, size: 20),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: GoogleFonts.jetBrainsMono(
+                        color: colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: colors.secondary.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: colors.secondary.withValues(alpha: 0.25)),
+                  ),
+                  child: Text(
+                    'TARGET ${targetGpa.toStringAsFixed(2)}',
                     style: GoogleFonts.jetBrainsMono(
-                      color: colors.textMuted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
+                      color: colors.secondary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.secondary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: colors.secondary.withValues(alpha: 0.25)),
                 ),
-                child: Text(
-                  'TARGET ${targetGpa.toStringAsFixed(2)}',
-                  style: GoogleFonts.jetBrainsMono(
-                    color: colors.secondary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
 
           const SizedBox(height: 10),

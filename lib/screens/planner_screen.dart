@@ -1282,11 +1282,13 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
     required ChondrobinduThemeColors colors,
     required bool isDark,
   }) {
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1362,6 +1364,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
           ],
         ),
       ],
+    ),
     );
   }
 

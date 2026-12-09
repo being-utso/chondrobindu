@@ -1592,15 +1592,18 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       ],
     );
 
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 10,
-      children: [
-        dateWidget,
-        actionsWidget,
-      ],
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 10,
+        children: [
+          dateWidget,
+          actionsWidget,
+        ],
+      ),
     );
   }
 
@@ -1698,15 +1701,18 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       ],
     );
 
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 10,
-      children: [
-        stateWidget,
-        linkWidget,
-      ],
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 10,
+        children: [
+          stateWidget,
+          linkWidget,
+        ],
+      ),
     );
   }
 
@@ -2130,12 +2136,14 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         const SizedBox(height: 24),
 
         // SECTION 2: Blockers / Formulas to review:
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 6,
-          children: [
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2187,6 +2195,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                 ),
               ),
           ],
+        ),
         ),
         const SizedBox(height: 10),
         Padding(
