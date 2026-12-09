@@ -1120,6 +1120,14 @@ class TimerNotifier extends StateNotifier<TimerState> with WidgetsBindingObserve
         clearStartedAt: true,
       );
 
+      final pauseUid = _auth?.currentUser?.uid ?? '';
+      if (!state.isBreak && pauseUid.isNotEmpty && _broadcastGroupIds.isNotEmpty) {
+        PresencePublisher.instance.schedulePauseIfLong(
+          uid: pauseUid,
+          broadcastGroupIds: _broadcastGroupIds,
+        );
+      }
+
       _disableWakelock();
 
       _notificationService.showTimerNotification(

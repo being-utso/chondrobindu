@@ -432,4 +432,52 @@ class GroupsRepository {
     });
     GroupsRemoteConfig.instance.recordWrite('groups_report', 1);
   }
+
+  /// Repairs group live totals/streak entries from `users/{uid}/stats/summary`
+  /// on app open/resume so group entries stay consistent with the personal source of truth.
+  Future<void> repairGroupEntriesFromSummary({
+    required String uid,
+    required String displayName,
+    required List<String> groupIds,
+  }) async {
+    if (!GroupsRemoteConfig.instance.groupsEnabled ||
+        GroupsRemoteConfig.instance.isCircuitBreakerTripped ||
+        uid.isEmpty ||
+        groupIds.isEmpty) {
+      return;
+    }
+    final db = _db;
+    if (db == null) return;
+
+    final summary = await getPersonalStatsSummary(uid);
+    final now = DateTime.now();
+    final dk = StudyClock.dayKey(now);
+    final wk = StudyClock.weekKey(now);
+    final mk = StudyClock.monthKey(now);
+    final safeName = displayName.trim().isEmpty ? 'Student' : displayName.trim();
+
+    for (final gid in groupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+      try {
+        await db.collection('groups').doc(gid).collection('live').doc('state').update({
+          '$uid.n': safeName.length > 40 ? safeName.substring(0, 40) : safeName,
+          '$uid.totals': {
+            'd': StudyClock.lazyPeriodSeconds(summary.d, summary.dk, dk),
+            'dk': dk,
+            'w': StudyClock.lazyPeriodSeconds(summary.w, summary.wk, wk),
+            'wk': wk,
+            'm': StudyClock.lazyPeriodSeconds(summary.m, summary.mk, mk),
+            'mk': mk,
+          },
+          '$uid.streak': {
+            's': StudyClock.effectiveStreak(summary.s, summary.ls, now),
+            'ls': summary.ls,
+          },
+          '$uid.lu': FieldValue.serverTimestamp(),
+        });
+        GroupsRemoteConfig.instance.recordWrite('groups_repair', 1);
+      } catch (e) {
+        debugPrint('[GROUPS] repair skip for $gid: $e');
+      }
+    }
+  }
 }

@@ -17,6 +17,7 @@ class PresencePublisher {
 
   final GroupsRepository _repo = GroupsRepository();
   Timer? _debounceTimer;
+  Timer? _longPauseTimer;
   String? _lastStartSessionId;
   PersonalStatsSummary? _cachedSummary;
 
@@ -53,6 +54,7 @@ class PresencePublisher {
     required int targetSeconds,
     required bool isStopwatch,
   }) async {
+    cancelPendingPause();
     if (!GroupsRemoteConfig.instance.groupsEnabled ||
         GroupsRemoteConfig.instance.isCircuitBreakerTripped ||
         uid.isEmpty ||
@@ -255,5 +257,50 @@ class PresencePublisher {
         debugPrint('[PRESENCE] exp extend error for $gid: $e');
       }
     }
+  }
+
+  /// Publishes a pause (`run: false`) ONLY if the pause lasts longer than [delay] (~2 min).
+  void schedulePauseIfLong({
+    required String uid,
+    required List<String> broadcastGroupIds,
+    Duration delay = const Duration(minutes: 2),
+  }) {
+    _longPauseTimer?.cancel();
+    if (!GroupsRemoteConfig.instance.groupsEnabled ||
+        GroupsRemoteConfig.instance.isCircuitBreakerTripped ||
+        uid.isEmpty ||
+        broadcastGroupIds.isEmpty) {
+      return;
+    }
+    _longPauseTimer = Timer(delay, () async {
+      final db = _db;
+      if (db == null) return;
+      for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+        try {
+          await db.collection('groups').doc(gid).collection('live').doc('state').update({
+            '$uid.presence.run': false,
+            '$uid.lu': FieldValue.serverTimestamp(),
+          });
+          GroupsRemoteConfig.instance.recordWrite('presence_pause', 1);
+        } catch (e) {
+          debugPrint('[PRESENCE] pause publish error for $gid: $e');
+        }
+      }
+    });
+  }
+
+  void cancelPendingPause() {
+    _longPauseTimer?.cancel();
+    _longPauseTimer = null;
+  }
+
+  /// Computes default credited minutes when resuming after a long background gap.
+  static int computeAwayGapDefaultMinutes({
+    required Duration gap,
+    int capMinutes = 240,
+  }) {
+    final mins = gap.inMinutes;
+    if (mins <= 0) return 0;
+    return mins.clamp(0, capMinutes);
   }
 }
