@@ -5837,27 +5837,6 @@ void main() {
           expect(section.isCompleted, isTrue);
         });
 
-        test('503 and GenerativeAIException error message parsing', () {
-          final errors = [
-            'GenerativeAIException: 503 Service Unavailable',
-            'ResourceExhausted: The AI model is overloaded',
-            '503: Model busy',
-          ];
-
-          for (final err in errors) {
-            final isBusy = err.contains('503') ||
-                err.contains('GenerativeAIException') ||
-                err.contains('overloaded') ||
-                err.contains('ResourceExhausted');
-            expect(isBusy, isTrue);
-
-            final msg = isBusy
-                ? 'The AI server is currently busy. Please try importing your syllabus again in a few minutes.'
-                : 'Smart Import failed: $err';
-            expect(msg, 'The AI server is currently busy. Please try importing your syllabus again in a few minutes.');
-          }
-        });
-
         test('Holiday assessments are identified and preserved on holiday dates', () {
           final holiday = DateTime(2026, 9, 18); // Friday/holiday
           final assessment = Assessment(
@@ -6305,52 +6284,6 @@ void main() {
           expect(parsedMap.any((a) => a.name == 'Quiz 1'), isTrue);
         });
 
-        group('Gemini Model Config & Deprecation Fallback Tests', () {
-          test('AppConfig exposes gemini-3.1-pro-preview as geminiModelName and specifies fallback cascade', () {
-            expect(AppConfig.geminiModelName, 'gemini-3.1-pro-preview');
-            expect(AppConfig.geminiPrimaryModel, 'gemini-3.1-pro-preview');
-            expect(AppConfig.geminiCandidateModels, contains('gemini-3.1-pro-preview'));
-            expect(AppConfig.geminiCandidateModels, contains('gemini-2.5-flash'));
-            expect(AppConfig.geminiCandidateModels.first, 'gemini-3.1-pro-preview');
-          });
-
-          test('Deprecation and capacity error strings are accurately recognized for fallback logic', () {
-            const deprecationMsg =
-                'This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-2.5-flash for the latest features and improvements.';
-            final lower = deprecationMsg.toLowerCase();
-            final isDeprecationOrNotFound = lower.contains('no longer available') ||
-                lower.contains('deprecated') ||
-                lower.contains('not found') ||
-                lower.contains('404');
-            expect(isDeprecationOrNotFound, isTrue);
-
-            const overloadedMsg = '503 Service Unavailable: The model is overloaded. Please try again later.';
-            final overloadedLower = overloadedMsg.toLowerCase();
-            final isRetryable = overloadedLower.contains('503') ||
-                overloadedLower.contains('overloaded') ||
-                overloadedLower.contains('unavailable') ||
-                overloadedLower.contains('resourceexhausted') ||
-                overloadedLower.contains('rate') ||
-                overloadedLower.contains('quota');
-            expect(isRetryable, isTrue);
-          });
-
-          test('JSON parsing strips markdown code fences and cleans response', () {
-            const rawResponse = '```json\n[{"chapterName": "Chapter 1", "topics": ["T1", "T2"]}]\n```';
-            String cleanJson = rawResponse.trim();
-            final codeFenceRegex = RegExp(r'```(?:json)?\s*([\s\S]*?)\s*```', caseSensitive: false);
-            final fenceMatch = codeFenceRegex.firstMatch(cleanJson);
-            if (fenceMatch != null && fenceMatch.group(1) != null) {
-              cleanJson = fenceMatch.group(1)!.trim();
-            }
-            final decoded = jsonDecode(cleanJson);
-            expect(decoded is List, isTrue);
-            expect((decoded as List).length, 1);
-            expect(decoded.first['chapterName'], 'Chapter 1');
-            expect(decoded.first['topics'], ['T1', 'T2']);
-          });
-        });
-
         group('CourseSyllabusScreen Unified Scroll Layout Tests', () {
           test('CourseSyllabusScreen typedefs and unified scroll architecture', () {
             expect(CourseDashboardScreen, equals(CourseSyllabusScreen));
@@ -6689,20 +6622,22 @@ void main() {
           });
 
           test('sanitizeChapterNodes and parseSyllabusJsonResponse decompose raw JSON compound topics into standalone leaf nodes', () {
-            const rawJson = '''
-[
-  {
-    "title": "Calculus",
-    "topics": [
-      {
-        "title": "Leibnitz's theorem, Rolle's theorem, Mean value theorem, Taylor's and Maclaurin's theorems",
-        "items": ["Class Note", "Lecture Sheet"]
-      }
-    ]
-  }
-]
-''';
-            final chapters = SyllabusParserService.parseSyllabusJsonResponse(rawJson);
+            final chapters = SyllabusParserService.sanitizeChapterNodes([
+              SyllabusNode(
+                title: 'Calculus',
+                isLeaf: false,
+                children: [
+                  SyllabusNode(
+                    title: "Leibnitz's theorem, Rolle's theorem, Mean value theorem, Taylor's and Maclaurin's theorems",
+                    isLeaf: true,
+                    children: [
+                      SyllabusNode(title: 'Class Note', isLeaf: true),
+                      SyllabusNode(title: 'Lecture Sheet', isLeaf: true),
+                    ],
+                  ),
+                ],
+              ),
+            ]);
             expect(chapters.length, 1);
             expect(chapters.first.title, "Calculus");
 
@@ -6720,61 +6655,6 @@ void main() {
               expect(t.children[0].title, "Class Note");
               expect(t.children[1].title, "Lecture Sheet");
             }
-          });
-        });
-
-        group('Dynamic Multi-Model Failover Pipeline Tests', () {
-          test('kGeminiModelPriorityPool has the exact required priority ordering', () {
-            expect(kGeminiModelPriorityPool, [
-              'gemini-2.5-flash',
-              'gemini-2.5-flash-lite',
-              'gemini-2.5-pro',
-            ]);
-          });
-
-          test('simulating 429 quota/rate-limit on primary model silently promotes to secondary model', () async {
-            final attemptedModels = <String>[];
-
-            final result = await SyllabusParserService.extractSyllabusWithFailover(
-              modelPool: kGeminiModelPriorityPool,
-              testModelInvoker: (modelName) async {
-                attemptedModels.add(modelName);
-                if (modelName == 'gemini-2.5-flash') {
-                  throw Exception('ResourceExhausted: 429 Quota exceeded for model gemini-2.5-flash');
-                }
-                if (modelName == 'gemini-2.5-flash-lite') {
-                  return '[{"title": "Differential Equations", "topics": [{"title": "First order ODE"}]}]';
-                }
-                throw Exception('Unexpected model call: $modelName');
-              },
-            );
-
-            expect(attemptedModels, ['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
-            expect(result.contains('Differential Equations'), isTrue);
-          });
-
-          test('simulating failure on first two models silently falls through to gemini-2.5-pro', () async {
-            final attemptedModels = <String>[];
-
-            final result = await SyllabusParserService.extractSyllabusWithFailover(
-              modelPool: kGeminiModelPriorityPool,
-              testModelInvoker: (modelName) async {
-                attemptedModels.add(modelName);
-                if (modelName == 'gemini-2.5-flash') {
-                  throw Exception('503 Service Unavailable: overloaded');
-                }
-                if (modelName == 'gemini-2.5-flash-lite') {
-                  throw Exception('500 Internal Server Error');
-                }
-                if (modelName == 'gemini-2.5-pro') {
-                  return '[{"title": "Linear Algebra", "topics": [{"title": "Matrix Inversion"}]}]';
-                }
-                throw Exception('Unexpected model call: $modelName');
-              },
-            );
-
-            expect(attemptedModels, ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro']);
-            expect(result.contains('Linear Algebra'), isTrue);
           });
         });
 

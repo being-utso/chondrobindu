@@ -13,12 +13,10 @@ import 'course_assessment_screen.dart';
 import 'course_attendance_screen.dart';
 import 'journal_screen.dart';
 import '../widgets/app_preloader.dart';
-import '../widgets/compact_loading_dialog.dart';
 import '../widgets/multi_modal_import_sheet.dart';
 import 'package:showcaseview/showcaseview.dart';
 import '../services/tour_service.dart';
 import '../widgets/tour_coach_mark.dart';
-import '../services/syllabus_parser_service.dart';
 import 'package:chondrobindu/utils/safe_haptics.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/theme/app_colors.dart';
@@ -36,9 +34,6 @@ enum DeleteSectionAction {
   deleteAll,
   unwrapOnly,
 }
-
-/// Gemini API Key Placeholder
-const String _geminiApiKey = 'GEMINI_API_KEY'; // This will be injected at runtime via environment variables in AI Studio.
 
 /// Interactive Syllabus Screen for a University Course with n-level nested SyllabusNode hierarchy
 class CourseSyllabusScreen extends ConsumerStatefulWidget {
@@ -464,23 +459,7 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
     }
   }
 
-  /// Generates syllabus JSON with dynamic failover across [kGeminiModelPriorityPool]
-  Future<String> _generateSyllabusWithRetryAndFallback({
-    String? fullPrompt,
-    Uint8List? imageBytes,
-  }) async {
-    return SyllabusParserService.extractSyllabusWithFailover(
-      promptText: fullPrompt,
-      imageBytes: imageBytes,
-      apiKey: _geminiApiKey,
-    );
-  }
-
-  List<SyllabusNode> _parseSyllabusJsonResponse(String rawResponseText) {
-    return SyllabusParserService.parseSyllabusJsonResponse(rawResponseText);
-  }
-
-  /// Multi-Modal AI Smart Import Entrypoint
+  /// On-device Smart Import Entrypoint (University track only)
   Future<void> _startSmartImportFlow(List<SyllabusNode> existingNodes) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) {
@@ -496,10 +475,10 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
     MultiModalImportSheet.show(
       context: context,
       targetType: ImportTargetType.syllabus,
-      title: 'Import Course Syllabus (AI)',
-      subtitle: 'Upload PDF outline, capture syllabus photo, or paste text',
+      title: 'Import Course Syllabus',
+      subtitle: 'Paste syllabus text or upload a text-layer PDF outline',
       onProcessText: (text) => _processSyllabusText(text, existingNodes),
-      onProcessImage: (bytes) => _processSyllabusImage(bytes, existingNodes),
+      onProcessImage: (bytes) => _processSyllabusImage(bytes),
     );
   }
 
@@ -517,101 +496,22 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
       return;
     }
 
-    final safeCleanedText = cleanedText.length > 50000
-        ? cleanedText.substring(0, 50000)
-        : cleanedText;
-
-    final promptText = SyllabusParserService.buildExtractionPrompt(safeCleanedText);
-
-    await _executeSyllabusExtraction(existingNodes, promptText: promptText);
-  }
-
-  Future<void> _processSyllabusImage(Uint8List imageBytes, List<SyllabusNode> existingNodes) async {
-    await _executeSyllabusExtraction(existingNodes, imageBytes: imageBytes);
-  }
-
-  Future<void> _executeSyllabusExtraction(
-    List<SyllabusNode> existingNodes, {
-    String? promptText,
-    Uint8List? imageBytes,
-  }) async {
-    if (!mounted) return;
-
-    CompactLoadingDialog.showProgressive(
-      context: context,
-    );
-
-    try {
-      final rawResponseText = await _generateSyllabusWithRetryAndFallback(
-        fullPrompt: promptText,
-        imageBytes: imageBytes,
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('On-device syllabus parser will be connected in Checkpoint 2.'),
+        ),
       );
+    }
+  }
 
-      if (rawResponseText.trim().isEmpty) {
-        throw Exception('Empty response from AI model.');
-      }
-
-      final chapterNodes = _parseSyllabusJsonResponse(rawResponseText);
-
-      if (chapterNodes.isEmpty) {
-        throw Exception('No sections or topics could be parsed from the response.');
-      }
-
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop(); // Dismiss preloader
-
-        // Present editable Staging & Confirmation Preview Sheet
-        SyllabusStagingConfirmationSheet.show(
-          context: context,
-          extractedNodes: chapterNodes,
-          onConfirm: (approvedNodes) async {
-            final importResult = SyllabusNode.appendImportedNodes(
-              existingNodes: existingNodes,
-              importedNodes: approvedNodes,
-            );
-
-            await _saveSyllabusToFirestore(importResult.nodes);
-
-            if (mounted) {
-              setState(() {
-                _localNodes = importResult.nodes;
-              });
-              final successMsg = approvedNodes.length == 1
-                  ? 'Successfully imported "${approvedNodes.first.title}"!'
-                  : 'Successfully imported ${approvedNodes.length} chapters into syllabus!';
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  backgroundColor: const Color(0xFF10B981),
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  content: Text(
-                    successMsg,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              );
-            }
-          },
-        );
-      }
-    } catch (e, s) {
-      debugPrint('CRITICAL AI ERROR: $e');
-      debugPrint('STACK TRACE: $s');
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop(); // Dismiss preloader
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: const Color(0xFFEF4444),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 6),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            content: Text(
-              'Smart Import failed: $e',
-              style: const TextStyle(color: Colors.white),
-            ),
-          ),
-        );
-      }
+  Future<void> _processSyllabusImage(Uint8List imageBytes) async {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('On-device OCR (Beta) will be connected in Checkpoint 5.'),
+        ),
+      );
     }
   }
 
@@ -2233,7 +2133,7 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
                                               step: TourStep(
                                                 key: _keyPdfImport,
                                                 title: 'Smart Syllabus Ingestion',
-                                                description: 'Upload a course outline or syllabus PDF to automatically extract chapters and topics with Gemini AI.',
+                                                description: 'Upload a course outline or syllabus PDF to automatically extract chapters and topics on-device.',
                                               ),
                                               stepIndex: 1,
                                               totalSteps: 1,
@@ -2378,7 +2278,7 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
                                           step: TourStep(
                                             key: _keyPdfImport,
                                             title: 'Smart Syllabus Ingestion',
-                                            description: 'Upload a course outline or syllabus PDF to automatically extract chapters and topics with Gemini AI.',
+                                            description: 'Upload a course outline or syllabus PDF to automatically extract chapters and topics on-device.',
                                           ),
                                           stepIndex: 1,
                                           totalSteps: 3,

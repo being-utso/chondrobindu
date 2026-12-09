@@ -2119,6 +2119,7 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
     required ChondrobinduThemeColors colors,
     bool isUniversity = true,
   }) {
+    final track = _resolveAcademicTrack(ref.read(userProfileProvider));
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -2158,22 +2159,23 @@ class _PlannerScreenState extends ConsumerState<PlannerScreen> {
                   style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5),
                 ),
               ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: colors.secondary,
-                  side: BorderSide(color: colors.secondary.withValues(alpha: 0.5)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              if (track != _AcademicTrack.admission)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colors.secondary,
+                    side: BorderSide(color: colors.secondary.withValues(alpha: 0.5)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const RoutineScreen()),
+                    );
+                  },
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                  label: Text('Import Routine', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600, fontSize: 12.5)),
                 ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const RoutineScreen()),
-                  );
-                },
-                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                label: Text('Import Routine', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600, fontSize: 12.5)),
-              ),
             ],
           ),
         ],

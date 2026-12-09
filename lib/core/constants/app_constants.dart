@@ -19,7 +19,4 @@ class AppConstants {
   // App Metadata
   static const String appName = 'Chondrobindu';
   static const String appTagline = 'Your Academic Companion';
-
-  // AI Integration
-  static const String geminiApiKey = 'GEMINI_API_KEY'; // Placeholder for Gemini AI API Key, injected at runtime via environment variables.
 }

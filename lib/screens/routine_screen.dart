@@ -1,20 +1,15 @@
-import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:intl/intl.dart';
 
-import '../constants/app_config.dart';
-import '../core/constants/app_constants.dart';
 import '../core/theme/app_colors.dart';
 import '../models/course_model.dart';
 import '../models/routine_models.dart';
+import '../providers/user_profile_provider.dart';
 import '../widgets/app_preloader.dart';
-import '../widgets/compact_loading_dialog.dart';
 import '../widgets/multi_modal_import_sheet.dart';
 import 'attendance_matrix_screen.dart';
 import 'package:chondrobindu/utils/safe_haptics.dart';
@@ -2317,570 +2312,46 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
     );
   }
 
-  /// Open Multi-Modal Intake Sheet for Smart Routine Scan
+  bool get _isAdmissionTrack {
+    final profile = ref.read(userProfileProvider);
+    return !profile.isUniversityStudent &&
+        profile.primaryTarget != 'HSC Candidate / Board Exam' &&
+        (profile.collegeClass?.trim().isEmpty ?? true);
+  }
+
+  /// Open Multi-Modal Intake Sheet for On-Device Routine Import (College & University only)
   void _showSmartImportSource(BuildContext context, List<QueryDocumentSnapshot<Map<String, dynamic>>> courses) {
+    final profile = ref.read(userProfileProvider);
+    final isAdmission = !profile.isUniversityStudent &&
+        profile.primaryTarget != 'HSC Candidate / Board Exam' &&
+        (profile.collegeClass?.trim().isEmpty ?? true);
+    if (isAdmission) return;
+
     MultiModalImportSheet.show(
       context: context,
       targetType: ImportTargetType.routine,
-      title: 'Smart Import Routine (AI)',
-      subtitle: 'Upload timetable PDF, capture photo, or paste routine text',
-      onProcessText: (text) => _processRoutineText(context, text, courses),
-      onProcessImage: (bytes) => _processRoutineImageBytes(context, bytes, courses),
-    );
-  }
-
-  void _processRoutineText(
-    BuildContext context,
-    String rawText,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> courses,
-  ) {
-    final cleanedText = rawText.trim();
-    if (cleanedText.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(backgroundColor: Color(0xFFEF4444), content: Text('Provided timetable text is empty.')),
-      );
-      return;
-    }
-
-    final prompt = '''You are an expert university class routine timetable parser.
-Analyze the provided routine schedule text and extract all classes into a strict JSON array.
-For each scheduled class, extract:
-- "courseCode": String (e.g. "CSE 201", "PHY 101", etc.)
-- "courseName": String (e.g. "Object Oriented Programming", or fallback to courseCode)
-- "dayOfWeek": int (1 for Monday, 2 for Tuesday, 3 for Wednesday, 4 for Thursday, 5 for Friday, 6 for Saturday, 7 for Sunday)
-- "startTime": String (e.g. "09:00 AM" or "08:00 AM")
-- "endTime": String (e.g. "10:30 AM" or "11:00 AM")
-- "classType": String ("Theory", "Lab", "Sessional", or "Tutorial")
-- "roomNumber": String (e.g. "Room 302", "Lab 2", or null)
-- "isAlternating": bool (Set to true if this is a bi-weekly, alternate week, odd/even week, or A/B group lab/class; otherwise false)
-- "teacher": String? (Teacher name or initials if listed in the routine, or null)
-
-Return ONLY the JSON array without any markdown fences, backticks, or extra text.
-
-Routine Schedule Text:
-$cleanedText''';
-
-    _executeRoutineExtraction(context, courses, promptText: prompt);
-  }
-
-  void _processRoutineImageBytes(
-    BuildContext context,
-    Uint8List imageBytes,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> courses,
-  ) {
-    const prompt = '''You are an expert university class routine timetable parser.
-Analyze the provided routine image and extract all classes into a strict JSON array.
-For each scheduled class, extract:
-- "courseCode": String (e.g. "CSE 201", "PHY 101", etc.)
-- "courseName": String (e.g. "Object Oriented Programming", or fallback to courseCode)
-- "dayOfWeek": int (1 for Monday, 2 for Tuesday, 3 for Wednesday, 4 for Thursday, 5 for Friday, 6 for Saturday, 7 for Sunday)
-- "startTime": String (e.g. "09:00 AM" or "08:00 AM")
-- "endTime": String (e.g. "10:30 AM" or "11:00 AM")
-- "classType": String ("Theory", "Lab", "Sessional", or "Tutorial")
-- "roomNumber": String (e.g. "Room 302", "Lab 2", or null)
-- "isAlternating": bool (Set to true if this is a bi-weekly, alternate week, odd/even week, or A/B group lab/class; otherwise false)
-- "teacher": String? (Teacher name or initials if listed on the routine, or null)
-
-Return ONLY the JSON array without any markdown fences, backticks, or extra text.''';
-
-    _executeRoutineExtraction(context, courses, promptText: prompt, imageBytes: imageBytes);
-  }
-
-  /// Process routine using Gemini AI with fallback models and teacher matching
-  Future<void> _executeRoutineExtraction(
-    BuildContext context,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> courses, {
-    required String promptText,
-    Uint8List? imageBytes,
-  }) async {
-    if (!context.mounted) return;
-
-    CompactLoadingDialog.show(
-      context: context,
-      message: 'Gemini AI is parsing your class schedule...',
-    );
-
-    try {
-      final candidateModels = [
-        'gemini-2.5-flash',
-        AppConfig.geminiPrimaryModel,
-        'gemini-3.1-flash-lite',
-      ];
-
-      String rawText = '';
-      Object? lastError;
-
-      for (final modelName in candidateModels) {
-        try {
-          final model = GenerativeModel(
-            model: modelName,
-            apiKey: AppConstants.geminiApiKey,
-          );
-
-          final GenerateContentResponse response;
-          if (imageBytes != null) {
-            response = await model.generateContent([
-              Content.multi([
-                TextPart(promptText),
-                DataPart('image/jpeg', imageBytes),
-              ]),
-            ]);
-          } else {
-            response = await model.generateContent([
-              Content.text(promptText),
-            ]);
-          }
-
-          final candidateText = response.text?.trim() ?? '';
-          if (candidateText.isNotEmpty) {
-            rawText = candidateText;
-            break;
-          }
-        } catch (e) {
-          lastError = e;
-          debugPrint('Gemini Routine Extraction Error ($modelName): $e');
-        }
-      }
-
-      if (context.mounted) Navigator.pop(context); // Dismiss loading dialog
-
-      if (rawText.isEmpty) {
-        throw lastError ?? Exception('AI returned an empty response.');
-      }
-
-      String cleanJson = rawText;
-      if (cleanJson.startsWith('```json')) cleanJson = cleanJson.substring(7);
-      if (cleanJson.startsWith('```')) cleanJson = cleanJson.substring(3);
-      if (cleanJson.endsWith('```')) cleanJson = cleanJson.substring(0, cleanJson.length - 3);
-      cleanJson = cleanJson.trim();
-
-      final decoded = jsonDecode(cleanJson);
-      if (decoded is! List) {
-        throw Exception('Unexpected response format from AI.');
-      }
-
-      final List<ClassRoutine> parsedClasses = [];
-      for (final item in decoded) {
-        if (item is Map) {
-          final code = (item['courseCode'] as String? ?? 'Course').trim();
-          final name = (item['courseName'] as String? ?? code).trim();
-          final day = (item['dayOfWeek'] as num?)?.toInt() ?? DateTime.monday;
-          final start = item['startTime'] as String? ?? '09:00 AM';
-          final end = item['endTime'] as String? ?? '10:00 AM';
-          final type = item['classType'] as String? ?? 'Theory';
-          final room = item['roomNumber'] as String?;
-          final isAlt = item['isAlternating'] as bool? ?? false;
-          final teacherNameOrInitials = (item['teacher'] as String? ?? item['teacherInitials'] as String? ?? '').trim();
-
-          String matchedCourseId = '';
-          QueryDocumentSnapshot<Map<String, dynamic>>? matchedCourseDoc;
-
-          for (final c in courses) {
-            final cCode = (c.data()['courseCode'] as String? ?? '').toLowerCase().replaceAll(' ', '');
-            final parsedClean = code.toLowerCase().replaceAll(' ', '');
-            if (cCode.isNotEmpty && (cCode == parsedClean || parsedClean.contains(cCode) || cCode.contains(parsedClean))) {
-              matchedCourseId = c.id;
-              matchedCourseDoc = c;
-              break;
-            }
-          }
-
-          // Match teacher if initials/name provided and course has registered teachers
-          String? matchedTeacherId;
-          if (matchedCourseDoc != null && teacherNameOrInitials.isNotEmpty) {
-            final courseTeachersRaw = matchedCourseDoc.data()['teachers'];
-            if (courseTeachersRaw is List) {
-              for (final tr in courseTeachersRaw) {
-                if (tr is Map) {
-                  final initials = (tr['initials'] ?? '').toString().trim().toLowerCase();
-                  final tName = (tr['name'] ?? '').toString().trim().toLowerCase();
-                  final query = teacherNameOrInitials.toLowerCase();
-                  if ((initials.isNotEmpty && (initials == query || query.contains(initials))) ||
-                      (tName.isNotEmpty && (tName == query || query.contains(tName) || tName.contains(query)))) {
-                    matchedTeacherId = tr['id']?.toString();
-                    break;
-                  }
-                }
-              }
-            }
-          }
-
-          // Avoid duplicated course titles like "MATH 159 - MATH 159"
-          final cleanTitle = (name.isNotEmpty && name.toLowerCase() != code.toLowerCase())
-              ? '$code • $name'
-              : code;
-
-          parsedClasses.add(ClassRoutine(
-            courseId: matchedCourseId,
-            courseName: cleanTitle,
-            dayOfWeek: (day >= 1 && day <= 7) ? day : DateTime.monday,
-            startTime: start,
-            endTime: end,
-            classType: type,
-            roomNumber: room,
-            isAlternating: isAlt,
-            teacherId: matchedTeacherId, // Gracefully defaults to null if missing or unrecognized
-          ));
-        }
-      }
-
-      if (parsedClasses.isEmpty) {
-        if (context.mounted) {
+      title: 'Import Class Routine',
+      subtitle: 'Paste routine text or upload a text-layer timetable PDF',
+      onProcessText: (text) {
+        if (text.trim().isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(backgroundColor: Color(0xFFEF4444), content: Text('Could not detect any classes in the schedule.')),
+            const SnackBar(backgroundColor: Color(0xFFEF4444), content: Text('Provided timetable text is empty.')),
           );
+          return;
         }
-        return;
-      }
-
-      if (context.mounted) {
-        _showRoutineConfirmationModal(context, parsedClasses, courses);
-      }
-    } catch (e) {
-      if (context.mounted) {
-        Navigator.of(context, rootNavigator: true).popUntil((route) => route is! DialogRoute);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(backgroundColor: const Color(0xFFEF4444), content: Text('Failed to parse routine: $e')),
-        );
-      }
-    }
-  }
-
-  /// Review & Confirmation Modal with alternating schedule dropdown/toggles
-  void _showRoutineConfirmationModal(
-    BuildContext context,
-    List<ClassRoutine> initialClasses,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> courses,
-  ) {
-    final classes = List<ClassRoutine>.from(initialClasses);
-    bool isSaving = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF241C1A),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: Container(
-                height: MediaQuery.of(ctx).size.height * 0.85,
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(width: 40, height: 4, decoration: BoxDecoration(color: const Color(0xFF4A3830), borderRadius: BorderRadius.circular(2))),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.auto_awesome_rounded, color: Color(0xFFF2B78A), size: 20),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Confirm Scanned Routine',
-                                      style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${classes.length} class(es) detected from schedule',
-                                style: GoogleFonts.plusJakartaSans(color: const Color(0xFFABA093), fontSize: 12),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Color(0xFFABA093)),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: classes.length,
-                    itemBuilder: (context, index) {
-                      final c = classes[index];
-
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF140F0E),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: c.isAlternating ? const Color(0xFFF59E0B).withValues(alpha: 0.5) : const Color(0xFF4A3830),
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _formatCourseTitle(c.courseName, courses),
-                                    style: GoogleFonts.plusJakartaSans(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
-                                  onPressed: () {
-                                    setModalState(() => classes.removeAt(index));
-                                  },
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${c.dayName} • ${c.startTime} - ${c.endTime} • ${c.classType}${c.roomNumber != null ? ' (${c.roomNumber})' : ''}',
-                              style: GoogleFonts.jetBrainsMono(color: const Color(0xFFABA093), fontSize: 12.5),
-                            ),
-                            const SizedBox(height: 10),
-                            const Divider(color: Color(0xFF382A24), height: 1),
-                            const SizedBox(height: 10),
-
-                            // Alternating Schedule Toggle/Dropdown
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      c.isAlternating ? Icons.sync_problem_rounded : Icons.repeat_rounded,
-                                      color: c.isAlternating ? const Color(0xFFF59E0B) : const Color(0xFFF2B78A),
-                                      size: 16,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Schedule Type:',
-                                      style: GoogleFonts.plusJakartaSans(color: const Color(0xFFABA093), fontSize: 12),
-                                    ),
-                                  ],
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF241C1A),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: c.isAlternating ? const Color(0xFFF59E0B) : const Color(0xFF4A3830),
-                                      width: 0.8,
-                                    ),
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<bool>(
-                                      value: c.isAlternating,
-                                      dropdownColor: const Color(0xFF1C1412),
-                                      style: GoogleFonts.plusJakartaSans(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                                      items: const [
-                                        DropdownMenuItem(
-                                          value: false,
-                                          child: Text('Every Week', overflow: TextOverflow.ellipsis),
-                                        ),
-                                        DropdownMenuItem(
-                                          value: true,
-                                          child: Text('Alternating (Bi-Weekly)', overflow: TextOverflow.ellipsis),
-                                        ),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setModalState(() {
-                                            classes[index] = c.copyWith(isAlternating: val);
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            // Assigned Instructor Selector Dropdown
-                            () {
-                              final matchedCourseDoc = courses.where((cd) => cd.id == c.courseId).firstOrNull;
-                              final List<Teacher> teachersList = [];
-                              if (matchedCourseDoc != null) {
-                                final teachersRaw = matchedCourseDoc.data()['teachers'];
-                                if (teachersRaw is List) {
-                                  for (final tr in teachersRaw) {
-                                    if (tr is Map) {
-                                      teachersList.add(Teacher.fromMap(Map<String, dynamic>.from(tr)));
-                                    }
-                                  }
-                                }
-                              }
-
-                              if (teachersList.isEmpty) return const SizedBox.shrink();
-
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 8.0),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Icon(Icons.person_outline_rounded, color: Color(0xFFF2B78A), size: 16),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          'Assigned Teacher:',
-                                          style: GoogleFonts.plusJakartaSans(color: const Color(0xFFABA093), fontSize: 12),
-                                        ),
-                                      ],
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF241C1A),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: const Color(0xFF4A3830), width: 0.8),
-                                      ),
-                                      child: DropdownButtonHideUnderline(
-                                        child: DropdownButton<String?>(
-                                          value: c.teacherId != null && teachersList.any((t) => t.id == c.teacherId) ? c.teacherId : null,
-                                          dropdownColor: const Color(0xFF1C1412),
-                                          style: GoogleFonts.plusJakartaSans(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                                          items: [
-                                            const DropdownMenuItem<String?>(
-                                              value: null,
-                                              child: Text('No instructor assigned', overflow: TextOverflow.ellipsis),
-                                            ),
-                                            ...teachersList.map((t) => DropdownMenuItem<String?>(
-                                              value: t.id,
-                                              child: Text('${t.name} (${t.initials})', overflow: TextOverflow.ellipsis),
-                                            )),
-                                          ],
-                                          onChanged: (val) {
-                                            setModalState(() {
-                                              classes[index] = c.copyWith(teacherId: val);
-                                            });
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }(),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF2B78A),
-                      foregroundColor: const Color(0xFF140F0E),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onPressed: isSaving
-                        ? null
-                        : () async {
-                            final uid = FirebaseAuth.instance.currentUser?.uid;
-                            if (uid == null) return;
-
-                            // Check if student already has active routine entries in their term
-                            final existingSnap = await FirebaseFirestore.instance
-                                .collection('users')
-                                .doc(uid)
-                                .collection('routine')
-                                .get();
-                            final yesterday = DateTime.now().subtract(const Duration(days: 1));
-                            final hasActiveRoutines = existingSnap.docs.any((d) {
-                              final r = ClassRoutine.fromMap(d.data(), defaultId: d.id);
-                              return r.effectiveUntil == null || r.effectiveUntil!.isAfter(yesterday);
-                            });
-
-                            if (hasActiveRoutines && context.mounted) {
-                              _showResetReplaceRoutineModal(
-                                context,
-                                uid,
-                                newBatchClasses: classes,
-                                onCompleted: () {
-                                  Navigator.pop(ctx);
-                                },
-                              );
-                              return;
-                            }
-
-                            setModalState(() => isSaving = true);
-                            final batch = FirebaseFirestore.instance.batch();
-
-                            await RoutineCourseSyncService.syncCoursesFromRoutines(
-                              uid: uid,
-                              routines: classes,
-                            );
-
-                            for (final routine in classes) {
-                              final effectiveCourseId = await RoutineCourseSyncService.ensureCourseExists(
-                                uid: uid,
-                                courseId: routine.courseId,
-                                rawName: routine.courseName,
-                                classType: routine.classType,
-                              );
-                              final updatedRoutine = routine.copyWith(courseId: effectiveCourseId);
-                              final ref = FirebaseFirestore.instance
-                                  .collection('users')
-                                  .doc(uid)
-                                  .collection('routine')
-                                  .doc(updatedRoutine.id);
-                              batch.set(ref, updatedRoutine.toMap(), SetOptions(merge: true));
-                            }
-
-                            await batch.commit();
-
-                            if (context.mounted) {
-                              Navigator.pop(ctx);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  backgroundColor: const Color(0xFF10B981),
-                                  content: Text('Successfully imported ${classes.length} classes into your routine!'),
-                                ),
-                              );
-                            }
-                          },
-                    icon: isSaving
-                        ? const AppPreloader(size: 18, strokeWidth: 2, color: Color(0xFF140F0E))
-                        : const Icon(Icons.check_circle_rounded, size: 18, color: Color(0xFF140F0E)),
-                    label: Text(
-                      isSaving ? 'Saving to Routine...' : 'Confirm & Save All (${classes.length} Classes)',
-                      style: GoogleFonts.plusJakartaSans(color: const Color(0xFF140F0E), fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                  ),
-                ),
-                ],
-              ),
-            ),
+          const SnackBar(
+            content: Text('On-device routine parser will be connected in Checkpoint 3.'),
           ),
         );
       },
-      ),
+      onProcessImage: (bytes) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('On-device OCR (Beta) will be connected in Checkpoint 5.'),
+          ),
+        );
+      },
     );
   }
 
@@ -2917,18 +2388,19 @@ Return ONLY the JSON array without any markdown fences, backticks, or extra text
               }
             },
           ),
-          IconButton(
-            icon: Icon(Icons.auto_awesome_rounded, color: accentColor, size: 22),
-            tooltip: 'Smart Import Routine (AI)',
-            onPressed: () async {
-              SafeHaptics.lightImpact();
-              if (uid == null) return;
-              final courseSnap = await FirebaseFirestore.instance.collection('users').doc(uid).collection('courses').get();
-              if (context.mounted) {
-                _showSmartImportSource(context, courseSnap.docs);
-              }
-            },
-          ),
+          if (!_isAdmissionTrack)
+            IconButton(
+              icon: Icon(Icons.auto_awesome_rounded, color: accentColor, size: 22),
+              tooltip: 'Import Class Routine',
+              onPressed: () async {
+                SafeHaptics.lightImpact();
+                if (uid == null) return;
+                final courseSnap = await FirebaseFirestore.instance.collection('users').doc(uid).collection('courses').get();
+                if (context.mounted) {
+                  _showSmartImportSource(context, courseSnap.docs);
+                }
+              },
+            ),
           IconButton(
             icon: Icon(Icons.fact_check_rounded, color: accentColor, size: 22),
             tooltip: 'Open Attendance Matrix',
@@ -3087,17 +2559,19 @@ Return ONLY the JSON array without any markdown fences, backticks, or extra text
                                             'Tap "+" to add lectures or use Smart Import to scan your timetable.',
                                             style: GoogleFonts.plusJakartaSans(color: const Color(0xFFABA093), fontSize: 13),
                                           ),
-                                          const SizedBox(height: 16),
-                                          OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              side: BorderSide(color: accentColor, width: 0.8),
-                                              foregroundColor: accentColor,
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                          if (!_isAdmissionTrack) ...[
+                                            const SizedBox(height: 16),
+                                            OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                side: BorderSide(color: accentColor, width: 0.8),
+                                                foregroundColor: accentColor,
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                              ),
+                                              onPressed: () => _showSmartImportSource(context, courses),
+                                              icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                                              label: Text('Import Class Routine', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
                                             ),
-                                            onPressed: () => _showSmartImportSource(context, courses),
-                                            icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                                            label: Text('Smart Import Routine (AI)', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                          ),
+                                          ],
                                         ],
                                       ),
                                     ),
