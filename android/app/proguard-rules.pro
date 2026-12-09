@@ -6,3 +6,9 @@
 -keep class androidx.arch.core.** { *; }
 -dontwarn androidx.work.**
 -dontwarn androidx.room.**
+
+# Google ML Kit Text Recognition (unbundled optional scripts)
+-dontwarn com.google.mlkit.vision.text.chinese.**
+-dontwarn com.google.mlkit.vision.text.devanagari.**
+-dontwarn com.google.mlkit.vision.text.japanese.**
+-dontwarn com.google.mlkit.vision.text.korean.**

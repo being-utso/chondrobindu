@@ -3828,18 +3828,18 @@ void main() {
         expect(AppSpacing.radiusActionContainer, 12.0);
       });
 
-      test('AppColors applies Graphite & Copper Ember design tokens', () {
-        expect(AppColors.scaffoldBackground, const Color(0xFF110D0C));
-        expect(AppColors.surface, const Color(0xFF241C1A));
-        expect(AppColors.surfaceElevated, const Color(0xFF2E2422));
-        expect(AppColors.textPrimary, const Color(0xFFFFFFFF));
-        expect(AppColors.textSecondary, const Color(0xFFABA093));
-        expect(AppColors.borderMedium, const Color(0xFF4A3830));
-        expect(AppColors.primary, const Color(0xFFF2B78A));
-        expect(AppColors.amber, const Color(0xFFF2B78A));
-        expect(AppColors.success, const Color(0xFF06D6A0));
-        expect(AppColors.error, const Color(0xFFF87171));
-        expect(AppColors.warning, const Color(0xFFF2B78A));
+      test('AppColors applies Stitch Indigo Slate & Luminous Rust design tokens', () {
+        expect(AppColors.scaffoldBackground, AppColors.darkBackground);
+        expect(AppColors.surface, AppColors.darkSurface);
+        expect(AppColors.surfaceElevated, AppColors.darkSurface);
+        expect(AppColors.textPrimary, AppColors.darkTextPrimary);
+        expect(AppColors.textSecondary, AppColors.darkTextMuted);
+        expect(AppColors.borderMedium, AppColors.darkBorder);
+        expect(AppColors.primary, AppColors.darkPrimary);
+        expect(AppColors.amber, AppColors.darkSecondary);
+        expect(AppColors.success, AppColors.darkSuccess);
+        expect(AppColors.error, const Color(0xFFFFB4AB));
+        expect(AppColors.warning, AppColors.darkSecondary);
       });
 
       test('AppTheme.darkTheme generates consistent Material 3 theme', () {
@@ -4513,105 +4513,78 @@ void main() {
       });
 
       test('AppFonts typography helper returns configured font styles', () {
-        final geist = AppFonts.geist();
-        expect(geist.fontFamily, contains('Geist'));
+        final primary = AppFonts.geist();
+        expect(primary.fontFamily, contains('Plus Jakarta Sans'));
 
         final mono = AppFonts.geistMono();
-        expect(mono.fontFamily, contains('GeistMono'));
+        expect(mono.fontFamily, contains('JetBrains Mono'));
       });
     });
 
-    group('Sprint 18: Graphite & Copper Ember Design System & Apple Glassmorphism Tests', () {
-      test('TASK 1: Graphite & Copper Ember color tokens match exact specification', () {
-        // Scaffold / Canvas Background: Color(0xFF110D0C) (or Color(0xFF140F0E))
-        expect(AppColors.scaffoldBackground, const Color(0xFF110D0C));
-        expect(AppColors.canvas, const Color(0xFF110D0C));
-        expect(AppColors.background, const Color(0xFF140F0E));
+    group('Sprint 18: Stitch Indigo Slate Design System Tests', () {
+      test('TASK 1: Stitch Indigo Slate color tokens match exact specification', () {
+        expect(AppColors.scaffoldBackground, const Color(0xFF171C24));
+        expect(AppColors.canvas, const Color(0xFF171C24));
+        expect(AppColors.background, const Color(0xFF171C24));
 
-        // Card / Container Base Surface: Color(0xFF241C1A)
-        expect(AppColors.surface, const Color(0xFF241C1A));
+        expect(AppColors.surface, const Color(0xFF202733));
+        expect(AppColors.borderMedium, const Color(0xFF2E3846));
+        expect(AppColors.divider, const Color(0xFF2E3846));
+        expect(AppColors.textSecondary, const Color(0xFF94A3B8));
+        expect(AppColors.textPrimary, const Color(0xFFEDEAE0));
 
-        // Elevated Borders / Dividers / Structural Lines: Color(0xFF4A3830)
-        expect(AppColors.borderMedium, const Color(0xFF4A3830));
-        expect(AppColors.divider, const Color(0xFF4A3830));
+        expect(AppColors.primary, const Color(0xFF8FA8C8));
+        expect(AppColors.indigo, const Color(0xFF8FA8C8));
+        expect(AppColors.secondary, const Color(0xFFC88256));
 
-        // Secondary Muted Text & Subtitles: Color(0xFFABA093)
-        expect(AppColors.textSecondary, const Color(0xFFABA093));
+        expect(AppColors.success, const Color(0xFF4E9F72));
+        expect(AppColors.present, const Color(0xFF4E9F72));
+        expect(AppColors.presentText, const Color(0xFFEDEAE0));
 
-        // Primary Headings & Crisp Body: Color(0xFFFFFFFF)
-        expect(AppColors.textPrimary, const Color(0xFFFFFFFF));
+        expect(AppColors.error, const Color(0xFFFFB4AB));
+        expect(AppColors.errorContainer, const Color(0x33BA1A1A));
+        expect(AppColors.missed, const Color(0xFFFFB4AB));
 
-        // Hero Brand / Primary CTA / Active Sliders / Score Accents: Color(0xFFF2B78A) (Ember Copper)
-        expect(AppColors.primary, const Color(0xFFF2B78A));
-        expect(AppColors.copper, const Color(0xFFF2B78A));
-        expect(AppColors.ember, const Color(0xFFF2B78A));
-
-        // Success / Present: Color(0xFF06D6A0) or Color(0xFFABA093).withOpacity(0.2) with Color(0xFFFFFFFF) text
-        expect(AppColors.success, const Color(0xFF06D6A0));
-        expect(AppColors.present, const Color(0xFF06D6A0));
-        expect(AppColors.presentBg, const Color(0x33ABA093));
-        expect(AppColors.presentText, const Color(0xFFFFFFFF));
-
-        // Danger / Missed: Color(0xFFEF4444).withOpacity(0.15) with Color(0xFFF87171) text
-        expect(AppColors.error, const Color(0xFFF87171));
-        expect(AppColors.errorContainer, const Color(0x26EF4444));
-        expect(AppColors.missed, const Color(0xFFF87171));
-        expect(AppColors.missedBg, const Color(0x26EF4444));
-
-        // Warning / Postponed: Color(0xFFF2B78A).withOpacity(0.15) with Color(0xFFF2B78A) text
-        expect(AppColors.warning, const Color(0xFFF2B78A));
-        expect(AppColors.warningContainer, const Color(0x26F2B78A));
-        expect(AppColors.postponed, const Color(0xFFF2B78A));
-        expect(AppColors.postponedBg, const Color(0x26F2B78A));
+        expect(AppColors.warning, const Color(0xFFC88256));
+        expect(AppColors.warningContainer, const Color(0x33C88256));
+        expect(AppColors.postponed, const Color(0xFFC88256));
       });
 
-      test('TASK 2: Multi-Font Scale (Geist + GeistMono) hierarchy conforms to spec', () {
-        // Page Titles & AppBars: 20sp, FontWeight.w600 (SemiBold), Color(0xFFFFFFFF)
+      test('TASK 2: Multi-Font Scale (Plus Jakarta Sans + JetBrains Mono) hierarchy conforms to spec', () {
         expect(AppTypography.pageTitle.fontSize, 20);
         expect(AppTypography.pageTitle.fontWeight, FontWeight.w600);
-        expect(AppTypography.pageTitle.color, const Color(0xFFFFFFFF));
+        expect(AppTypography.pageTitle.color, AppColors.textPrimary);
 
         expect(AppTypography.appBarTitle.fontSize, 20);
         expect(AppTypography.appBarTitle.fontWeight, FontWeight.w600);
-        expect(AppTypography.appBarTitle.color, const Color(0xFFFFFFFF));
+        expect(AppTypography.appBarTitle.color, AppColors.textPrimary);
 
-        // Section Headers: 13sp, FontWeight.w600, Color(0xFFABA093) (with subtle letter-spacing)
         expect(AppTypography.sectionHeader.fontSize, 13);
         expect(AppTypography.sectionHeader.fontWeight, FontWeight.w600);
-        expect(AppTypography.sectionHeader.color, const Color(0xFFABA093));
+        expect(AppTypography.sectionHeader.color, AppColors.textMuted);
         expect(AppTypography.sectionHeader.letterSpacing, isNotNull);
 
-        // Card Titles: 15sp, FontWeight.w600, Color(0xFFFFFFFF)
         expect(AppTypography.cardTitle.fontSize, 15);
         expect(AppTypography.cardTitle.fontWeight, FontWeight.w600);
-        expect(AppTypography.cardTitle.color, const Color(0xFFFFFFFF));
+        expect(AppTypography.cardTitle.color, AppColors.textPrimary);
 
-        // Body Text & Descriptions: 13sp, FontWeight.w400, Color(0xFFD8CFC7)
         expect(AppTypography.bodyText.fontSize, 13);
         expect(AppTypography.bodyText.fontWeight, FontWeight.w400);
-        expect(AppTypography.bodyText.color, const Color(0xFFD8CFC7));
+        expect(AppTypography.bodyText.color, AppColors.textPrimary);
 
-        // Subtext & Taglines: 11sp, FontWeight.w500, Color(0xFFABA093)
         expect(AppTypography.subtext.fontSize, 11);
         expect(AppTypography.subtext.fontWeight, FontWeight.w500);
-        expect(AppTypography.subtext.color, const Color(0xFFABA093));
+        expect(AppTypography.subtext.color, AppColors.textMuted);
 
-        // Technical / Numerical Data:
-        // CGPA Display: 24sp - 32sp, FontWeight.w700, Color(0xFFF2B78A)
         expect(AppTypography.cgpaDisplay.fontSize, greaterThanOrEqualTo(24));
         expect(AppTypography.cgpaDisplay.fontSize, lessThanOrEqualTo(32));
         expect(AppTypography.cgpaDisplay.fontWeight, FontWeight.w700);
-        expect(AppTypography.cgpaDisplay.color, const Color(0xFFF2B78A));
+        expect(AppTypography.cgpaDisplay.color, AppColors.secondary);
 
-        // Attendance Counts: 11sp, FontWeight.w500
         expect(AppTypography.attendanceCount.fontSize, 11);
         expect(AppTypography.attendanceCount.fontWeight, FontWeight.w500);
-
-        // Time Slots: 11sp, FontWeight.w500
         expect(AppTypography.timeSlot.fontSize, 11);
         expect(AppTypography.timeSlot.fontWeight, FontWeight.w500);
-
-        // Course Codes: 14sp, FontWeight.w700
         expect(AppTypography.courseCode.fontSize, 14);
         expect(AppTypography.courseCode.fontWeight, FontWeight.w700);
       });
@@ -4676,7 +4649,7 @@ void main() {
 
         // Verify GradientSliderTrackShape exists and can be constructed
         const trackShape = GradientSliderTrackShape();
-        expect(trackShape.gradient.colors, [const Color(0xFF4A3830), const Color(0xFFF2B78A)]);
+        expect(trackShape.gradient.colors, [AppColors.darkBorder, AppColors.darkPrimary]);
 
         // Verify theme button styling
         final btnTheme = AppTheme.darkTheme.elevatedButtonTheme;
@@ -4724,11 +4697,11 @@ void main() {
       });
 
       test('TASK 6: Screen Rollout - Theme integration and aliases consistency', () {
-        expect(AppColors.surface, const Color(0xFF241C1A));
-        expect(AppColors.borderMedium, const Color(0xFF4A3830));
-        expect(AppColors.primary, const Color(0xFFF2B78A));
-        expect(AppColors.ctaText, const Color(0xFF140F0E));
-        expect(AppColors.scaffoldBackground, const Color(0xFF110D0C));
+        expect(AppColors.surface, AppColors.darkSurface);
+        expect(AppColors.borderMedium, AppColors.darkBorder);
+        expect(AppColors.primary, AppColors.darkPrimary);
+        expect(AppColors.ctaText, AppColors.darkBackground);
+        expect(AppColors.scaffoldBackground, AppColors.darkBackground);
 
         // Verify that AppTheme darkTheme sliderTheme has GradientSliderTrackShape
         final sliderTheme = AppTheme.darkTheme.sliderTheme;
@@ -4737,21 +4710,15 @@ void main() {
         expect(sliderTheme.thumbColor, AppColors.primary);
       });
 
-      test('Sprint 19: Root-Level Theme Overwrite & Graphite & Copper Ember Theme Verification', () {
+      test('Sprint 19: Root-Level Theme Overwrite & Stitch Dark Theme Verification', () {
         final theme = AppTheme.darkTheme;
-        expect(theme.colorScheme.primary, const Color(0xFFF2B78A));
-        expect(theme.colorScheme.onPrimary, const Color(0xFF140F0E));
-        expect(theme.colorScheme.surface, const Color(0xFF241C1A));
-        expect(theme.colorScheme.outline, const Color(0xFF4A3830));
-        expect(theme.colorScheme.secondary, const Color(0xFFABA093));
-        expect(theme.navigationBarTheme.backgroundColor, const Color(0xFF140F0E));
-        expect(theme.popupMenuTheme.color, const Color(0xFF1C1412));
-
-        // Verify switch theme resolution
-        final selectedThumb = theme.switchTheme.thumbColor?.resolve({WidgetState.selected});
-        final unselectedThumb = theme.switchTheme.thumbColor?.resolve({});
-        expect(selectedThumb, const Color(0xFFF2B78A));
-        expect(unselectedThumb, const Color(0xFFABA093));
+        expect(theme.colorScheme.primary, AppColors.darkPrimary);
+        expect(theme.colorScheme.onPrimary, AppColors.darkBackground);
+        expect(theme.colorScheme.surface, AppColors.darkSurface);
+        expect(theme.colorScheme.outline, AppColors.darkBorder);
+        expect(theme.colorScheme.secondary, AppColors.darkSecondary);
+        expect(theme.scaffoldBackgroundColor, AppColors.darkBackground);
+        expect(theme.dialogTheme.backgroundColor, AppColors.darkSurface);
 
         // Deduplication string test logic
         const rawDuplicate = 'MATH 159 - MATH 159';
@@ -5210,12 +5177,12 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('About the Developer'), findsOneWidget);
+          expect(find.text('DEVELOPER & COMMUNITY'), findsOneWidget);
           expect(find.byType(RichText), findsWidgets);
           final richTexts = tester.widgetList<RichText>(find.byType(RichText));
-          final hasUnifiedText = richTexts.any((rt) =>
-              rt.text.toPlainText().contains('university engineering undergraduates, college, and admission students'));
-          expect(hasUnifiedText, isTrue);
+          final hasDevText = richTexts.any((rt) =>
+              rt.text.toPlainText().contains('Shahriyer Sayem (Utso)'));
+          expect(hasDevText, isTrue);
         });
 
         testWidgets('TASK: HelpSupportScreen Send Message empty query validation', (tester) async {
@@ -6932,7 +6899,11 @@ void main() {
     });
 
     group('Desktop Academic OS & Deep Study Tracker Tests', () {
-      testWidgets('DesktopNavBar renders Bengali wordmark, 5 navigation tabs, and search pill', (tester) async {
+      testWidgets('DesktopNavBar renders Bengali wordmark, 6 navigation tabs, and search pill', (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
         const profile = UserProfile(
           fullName: 'Test Student',
           nickname: 'Student',
@@ -6964,6 +6935,7 @@ void main() {
         expect(find.text('Courses'), findsOneWidget);
         expect(find.text('Timer'), findsOneWidget);
         expect(find.text('Planner'), findsOneWidget);
+        expect(find.text('Journal'), findsOneWidget);
         expect(find.text('Insights'), findsOneWidget);
         expect(find.text('Search anything...'), findsOneWidget);
         expect(find.text('⌘K'), findsOneWidget);
@@ -7120,9 +7092,15 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
 
+        const uniProfile = UserProfile(
+          fullName: 'Test Student',
+          isUniversityStudent: true,
+        );
+
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              userProfileProvider.overrideWith((ref) => FakeUserProfileNotifier(uniProfile)),
               coursesStreamProvider.overrideWith((ref) => Stream.value([])),
             ],
             child: const MaterialApp(

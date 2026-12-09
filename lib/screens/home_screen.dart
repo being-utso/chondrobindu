@@ -368,11 +368,11 @@ class HomeScreen extends ConsumerWidget {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: SizedBox(height: 174, child: card1)),
+          Expanded(child: SizedBox(height: 224, child: card1)),
           const SizedBox(width: 20),
-          Expanded(child: SizedBox(height: 174, child: card2)),
+          Expanded(child: SizedBox(height: 224, child: card2)),
           const SizedBox(width: 20),
-          Expanded(child: SizedBox(height: 174, child: card3)),
+          Expanded(child: SizedBox(height: 224, child: card3)),
         ],
       );
     } else {
@@ -412,7 +412,7 @@ class HomeScreen extends ConsumerWidget {
     final now = DateTime.now();
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -426,21 +426,28 @@ class HomeScreen extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.local_fire_department_rounded, color: colors.secondary, size: 20),
-                  const SizedBox(width: 6),
-                  Text(
-                    'STUDY STREAK',
-                    style: GoogleFonts.jetBrainsMono(
-                      color: colors.textMuted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.local_fire_department_rounded, color: colors.secondary, size: 20),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'STUDY STREAK',
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.textMuted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 4),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
@@ -460,7 +467,7 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
 
           // Main value & subtitle
           Column(
@@ -478,6 +485,8 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 streak > 0 ? 'Active momentum sustained' : 'Begin your first focus session to build momentum',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
                   color: streak > 0 ? colors.secondary : colors.textMuted,
                   fontSize: 12.5,
@@ -487,9 +496,9 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Divider(color: colors.surfaceBorder, height: 1),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
           // 7-bar sparkline visualizer from real weekly activity
           Row(
@@ -500,7 +509,7 @@ class HomeScreen extends ConsumerWidget {
                     final bool hasActivity = maxMins > 0 && day.totalMinutes > 0;
                     final isToday = day.date.year == now.year && day.date.month == now.month && day.date.day == now.day;
                     final double barHeight = hasActivity
-                        ? (12.0 + (day.totalMinutes / maxMins) * 36.0).clamp(12.0, 48.0)
+                        ? (10.0 + (day.totalMinutes / maxMins) * 24.0).clamp(10.0, 34.0)
                         : 6.0;
                     final Color barColor = hasActivity
                         ? colors.secondary
@@ -615,7 +624,7 @@ class HomeScreen extends ConsumerWidget {
     final String sessionAvgStr = hasSessions ? '${sessionAvgMins}m' : '0m';
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -679,7 +688,7 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
 
           // Main value & subtitle
           Column(
@@ -697,6 +706,8 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 sessionsSubtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
                   color: colors.textMuted,
                   fontSize: 12.5,
@@ -705,9 +716,9 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Divider(color: colors.surfaceBorder, height: 1),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
           // Daily mean and session avg
           Wrap(
@@ -801,7 +812,7 @@ class HomeScreen extends ConsumerWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -853,7 +864,7 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
 
           // Value and Honor Roll badge / Empty Setup Prompt
           Column(
@@ -892,6 +903,7 @@ class HomeScreen extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       bandSubtitle,
+                      maxLines: 2,
                       style: GoogleFonts.plusJakartaSans(
                         color: hasAcademicData ? colors.success : colors.textMuted,
                         fontSize: 12.0,
@@ -905,9 +917,9 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Divider(color: colors.surfaceBorder, height: 1),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
           // Semester Milestone Progress Bar
           Column(

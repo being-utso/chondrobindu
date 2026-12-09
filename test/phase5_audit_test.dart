@@ -207,10 +207,14 @@ void main() {
       // Verify Daily Focus Goal card is displayed
       expect(find.text('Daily Focus Goal'), findsOneWidget);
       expect(find.text('2.0h / day'), findsOneWidget);
-      expect(find.text('4h'), findsOneWidget);
+      final sliderFinder = find.byWidgetPredicate(
+        (w) => w is Slider && w.min == 0.5 && w.max == 10.0,
+      );
+      expect(sliderFinder, findsOneWidget);
 
-      // Tap '4h' preset
-      await tester.tap(find.text('4h'));
+      // Update Daily Focus Goal via Slider
+      final slider = tester.widget<Slider>(sliderFinder);
+      slider.onChanged!(4.0);
       await tester.pumpAndSettle();
 
       expect(find.text('4.0h / day'), findsOneWidget);
