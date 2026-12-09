@@ -275,6 +275,22 @@ class _GroupsHomeScreenState extends ConsumerState<GroupsHomeScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.primary,
+                  side: BorderSide(color: colors.surfaceBorder),
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                ),
+                onPressed: () async {
+                  final joined = await DiscoverPublicGroupsDialog.show(context);
+                  if (joined != null && mounted && isDesktop) {
+                    setState(() => _selectedDesktopGroup = joined);
+                  }
+                },
+                icon: const Icon(Icons.explore_outlined, size: 16),
+                label: Text('Discover Public Groups', style: GoogleFonts.plusJakartaSans(fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
             ],
           ),
         ),

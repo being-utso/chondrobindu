@@ -337,3 +337,176 @@ class _JoinGroupByCodeDialogState extends ConsumerState<JoinGroupByCodeDialog> {
     );
   }
 }
+
+/// Dialog browsing public directory shard docs (`directory/groups_{track}_0`).
+class DiscoverPublicGroupsDialog extends ConsumerStatefulWidget {
+  const DiscoverPublicGroupsDialog({super.key});
+
+  static Future<StudyGroup?> show(BuildContext context) {
+    return showDialog<StudyGroup>(
+      context: context,
+      builder: (_) => const DiscoverPublicGroupsDialog(),
+    );
+  }
+
+  @override
+  ConsumerState<DiscoverPublicGroupsDialog> createState() =>
+      _DiscoverPublicGroupsDialogState();
+}
+
+class _DiscoverPublicGroupsDialogState
+    extends ConsumerState<DiscoverPublicGroupsDialog> {
+  late Future<List<DirectoryGroupItem>> _future;
+  bool _joining = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(userProfileProvider);
+    final track = profile.isUniversityStudent ? 'university' : 'college';
+    _future = ref.read(groupsRepositoryProvider).browsePublicDirectory(trackTag: track);
+  }
+
+  Future<void> _join(DirectoryGroupItem item) async {
+    setState(() {
+      _joining = true;
+      _error = null;
+    });
+    try {
+      final profile = ref.read(userProfileProvider);
+      final stats = await ref.read(personalStatsSummaryProvider.future);
+      final group = await ref.read(groupsRepositoryProvider).joinByGroupId(
+            uid: profile.uid,
+            displayName: profile.displayName,
+            gid: item.gid,
+            currentGroupIds: profile.groupIds,
+            statsSummary: stats,
+          );
+      ref.invalidate(myGroupsProvider);
+      if (mounted) Navigator.pop(context, group);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _joining = false;
+          _error = e.toString().replaceFirst('Bad state: ', '');
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return AlertDialog(
+      backgroundColor: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.surfaceBorder),
+      ),
+      title: Text(
+        'Discover Public Study Rooms',
+        style: GoogleFonts.plusJakartaSans(
+          color: colors.textPrimary,
+          fontSize: 16.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: SizedBox(
+        width: 440,
+        height: 320,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(_error!, style: const TextStyle(color: AppColors.error, fontSize: 12)),
+              ),
+            Expanded(
+              child: FutureBuilder<List<DirectoryGroupItem>>(
+                future: _future,
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final items = snap.data ?? const [];
+                  if (items.isEmpty) {
+                    return Center(
+                      child: Text(
+                        'No public study rooms listed yet.\nCreate one and set visibility to Public!',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13),
+                      ),
+                    );
+                  }
+                  return ListView.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, idx) {
+                      final item = items[idx];
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: colors.recessed,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: colors.surfaceBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.name,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      color: colors.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  if (item.description.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.description,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: colors.textMuted,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.background,
+                              ),
+                              onPressed: _joining ? null : () => _join(item),
+                              child: const Text('Join'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Close', style: GoogleFonts.plusJakartaSans(color: colors.textMuted)),
+        ),
+      ],
+    );
+  }
+}

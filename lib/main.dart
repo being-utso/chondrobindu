@@ -12,6 +12,7 @@ import 'services/background_audit_service.dart';
 import 'services/notification_service.dart';
 import 'services/tour_service.dart';
 import 'core/theme/app_theme.dart';
+import 'groups/config/groups_remote_config.dart';
 import 'providers/theme_provider.dart';
 
 /// Configures Firebase Auth persistence with graceful web fallbacks for Safari/WebKit
@@ -69,6 +70,9 @@ void main() async {
 
     // Initialize Onboarding Tour Service local cache
     await TourService().initialize();
+
+    // Initialize Study Groups Remote Config flags ($0 free tier)
+    await GroupsRemoteConfig.instance.initialize();
 
     // Task 1: Initialize Workmanager & register daily periodic audit with network & battery constraints
     if (!kIsWeb) {

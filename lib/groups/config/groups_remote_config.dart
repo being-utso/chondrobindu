@@ -1,3 +1,5 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 
 /// Feature flags, quota tunables, circuit-breaker, and debug read/write telemetry
@@ -6,8 +8,8 @@ class GroupsRemoteConfig {
   GroupsRemoteConfig._();
   static final GroupsRemoteConfig instance = GroupsRemoteConfig._();
 
-  /// Remote Config kill-switch (kept false until approved for production release,
-  /// can be overridden in debug/test).
+  /// Remote Config kill-switch (kept false in release until approved,
+  /// enabled in debug/test).
   bool groupsEnabled = kDebugMode;
 
   int maxGroupsPerUser = 5;
@@ -17,6 +19,39 @@ class GroupsRemoteConfig {
   int expExtensionMinutes = 35;
   int stopwatchExpHours = 3;
   int debounceSeconds = 4;
+
+  /// Fetches and activates Firebase Remote Config tunables safely ($0 Spark plan).
+  Future<void> initialize() async {
+    if (Firebase.apps.isEmpty) return;
+    try {
+      final rc = FirebaseRemoteConfig.instance;
+      await rc.setConfigSettings(RemoteConfigSettings(
+        fetchTimeout: const Duration(seconds: 8),
+        minimumFetchInterval: const Duration(hours: 6),
+      ));
+      await rc.setDefaults({
+        'groups_enabled': kDebugMode,
+        'groups_max_per_user': 5,
+        'groups_default_cap': 30,
+        'groups_max_cap': 50,
+        'groups_min_streak_minutes': 20,
+        'groups_exp_extension_minutes': 35,
+        'groups_stopwatch_exp_hours': 3,
+        'groups_debounce_seconds': 4,
+      });
+      await rc.fetchAndActivate();
+      groupsEnabled = rc.getBool('groups_enabled');
+      maxGroupsPerUser = rc.getInt('groups_max_per_user').clamp(1, 10);
+      defaultGroupCap = rc.getInt('groups_default_cap').clamp(2, 50);
+      maxGroupCap = rc.getInt('groups_max_cap').clamp(2, 50);
+      minStreakMinutes = rc.getInt('groups_min_streak_minutes').clamp(5, 120);
+      expExtensionMinutes = rc.getInt('groups_exp_extension_minutes').clamp(15, 60);
+      stopwatchExpHours = rc.getInt('groups_stopwatch_exp_hours').clamp(1, 4);
+      debounceSeconds = rc.getInt('groups_debounce_seconds').clamp(2, 10);
+    } catch (e) {
+      debugPrint('[GROUPS_RC] Remote Config init fallback to defaults: $e');
+    }
+  }
 
   /// Circuit-breaker tripped when Firestore returns `resource-exhausted`.
   bool _circuitBreakerTripped = false;

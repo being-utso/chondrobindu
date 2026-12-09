@@ -242,7 +242,10 @@ class _GroupDetailViewState extends ConsumerState<GroupDetailView>
           );
         }
 
-        final sorted = List<LiveMemberState>.from(members)
+        final blocked = ref.watch(blockedGroupUserIdsProvider);
+        final sorted = List<LiveMemberState>.from(
+          members.where((m) => !blocked.contains(m.uid)),
+        )
           ..sort((a, b) {
             final aLive = a.isCurrentlyLive(_now);
             final bLive = b.isCurrentlyLive(_now);
@@ -335,7 +338,10 @@ class _GroupDetailViewState extends ConsumerState<GroupDetailView>
     Map<String, GroupMember> memberMap,
     String myUid,
   ) {
-    final members = liveAsync.valueOrNull ?? const <LiveMemberState>[];
+    final blocked = ref.watch(blockedGroupUserIdsProvider);
+    final members = (liveAsync.valueOrNull ?? const <LiveMemberState>[])
+        .where((m) => !blocked.contains(m.uid))
+        .toList();
     final ranked = List<LiveMemberState>.from(members)
       ..sort((a, b) {
         final aSec = switch (_lbPeriod) {
@@ -539,14 +545,37 @@ class _GroupDetailViewState extends ConsumerState<GroupDetailView>
         else
           ..._members.map((m) {
             final canKick = isAdmin && m.uid != widget.group.ownerUid && m.uid != myUid;
+            final blockedSet = ref.watch(blockedGroupUserIdsProvider);
+            final isBlocked = blockedSet.contains(m.uid);
             return ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 10),
               title: Text(
                 m.uid == myUid ? 'You (${m.role.name})' : '${m.uid.substring(0, m.uid.length.clamp(0, 8))} • ${m.role.name}',
                 style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 13),
               ),
-              trailing: canKick
-                  ? IconButton(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (m.uid != myUid)
+                    IconButton(
+                      icon: Icon(
+                        isBlocked ? Icons.visibility_off_rounded : Icons.block_rounded,
+                        color: isBlocked ? colors.secondary : colors.textMuted,
+                        size: 18,
+                      ),
+                      tooltip: isBlocked ? 'Unblock user' : 'Block user locally',
+                      onPressed: () {
+                        final next = Set<String>.from(blockedSet);
+                        if (isBlocked) {
+                          next.remove(m.uid);
+                        } else {
+                          next.add(m.uid);
+                        }
+                        ref.read(blockedGroupUserIdsProvider.notifier).state = next;
+                      },
+                    ),
+                  if (canKick)
+                    IconButton(
                       icon: const Icon(Icons.person_remove_outlined, color: Color(0xFFEF4444), size: 18),
                       tooltip: 'Remove member',
                       onPressed: () async {
@@ -557,8 +586,9 @@ class _GroupDetailViewState extends ConsumerState<GroupDetailView>
                             );
                         await _loadMembers();
                       },
-                    )
-                  : null,
+                    ),
+                ],
+              ),
             );
           }),
       ],

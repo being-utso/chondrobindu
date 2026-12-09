@@ -132,6 +132,25 @@ class GroupsRepository {
         {'groupIds': FieldValue.arrayUnion([groupRef.id])},
         SetOptions(merge: true),
       );
+      if (visibility == GroupVisibility.public) {
+        final shardId = _directoryShardId(trackTag);
+        final dirItem = DirectoryGroupItem(
+          gid: groupRef.id,
+          name: safeName,
+          description: description.trim(),
+          trackTag: trackTag.trim(),
+          memberCount: 1,
+          cap: clampedCap,
+          inviteCode: inviteCode,
+        );
+        batch.set(
+          db.collection('directory').doc(shardId),
+          {
+            'groups': FieldValue.arrayUnion([dirItem.toMap()])
+          },
+          SetOptions(merge: true),
+        );
+      }
       await batch.commit();
       GroupsRemoteConfig.instance.recordWrite('groups_create', 5);
       return group;
@@ -413,6 +432,46 @@ class GroupsRepository {
       _handleFirestoreError(e);
       return const [];
     }
+  }
+
+  static String _directoryShardId(String trackTag) {
+    final normalized = trackTag.trim().toLowerCase();
+    if (normalized == 'university' || normalized == 'college' || normalized == 'admission') {
+      return 'groups_${normalized}_0';
+    }
+    return 'groups_all_0';
+  }
+
+  /// Browses public groups from directory shard docs (1-2 reads total, zero collection scans).
+  Future<List<DirectoryGroupItem>> browsePublicDirectory({String trackTag = ''}) async {
+    final db = _db;
+    if (db == null) return const [];
+    final shardIds = <String>{
+      if (trackTag.trim().isNotEmpty) _directoryShardId(trackTag),
+      'groups_all_0',
+    };
+    final items = <DirectoryGroupItem>[];
+    final seen = <String>{};
+    for (final shardId in shardIds) {
+      try {
+        final snap = await db.collection('directory').doc(shardId).get();
+        GroupsRemoteConfig.instance.recordRead('groups_directory', 1);
+        final rawList = snap.data()?['groups'];
+        if (rawList is List) {
+          for (final raw in rawList) {
+            if (raw is Map<String, dynamic>) {
+              final item = DirectoryGroupItem.fromMap(raw);
+              if (item.gid.isNotEmpty && seen.add(item.gid)) {
+                items.add(item);
+              }
+            }
+          }
+        }
+      } catch (e) {
+        _handleFirestoreError(e);
+      }
+    }
+    return items;
   }
 
   /// Submits a safety/abuse report for a group.

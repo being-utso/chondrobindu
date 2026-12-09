@@ -37,6 +37,9 @@ final activeGroupLiveMembersProvider =
   return ref.read(groupsRepositoryProvider).watchLiveMembers(gid);
 });
 
+/// Locally blocked member UIDs (hidden in Live and Leaderboard views, $0 cost).
+final blockedGroupUserIdsProvider = StateProvider<Set<String>>((ref) => const {});
+
 /// Cached personal stats summary (`users/{uid}/stats/summary`).
 final personalStatsSummaryProvider = FutureProvider<PersonalStatsSummary>((ref) async {
   final profile = ref.watch(userProfileProvider);
