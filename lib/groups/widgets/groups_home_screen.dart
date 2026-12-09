@@ -163,14 +163,18 @@ class _GroupsHomeScreenState extends ConsumerState<GroupsHomeScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Study Groups',
-                    style: GoogleFonts.plusJakartaSans(
-                      color: colors.textPrimary,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                  Expanded(
+                    child: Text(
+                      'Study Groups',
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   if (kDebugMode)
                     ValueListenableBuilder<int>(
                       valueListenable: GroupsRemoteConfig.instance.debugReadCount,
