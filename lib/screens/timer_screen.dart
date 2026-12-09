@@ -759,13 +759,19 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
 
           // Collapsible Syllabus Tree (Chapter -> Topic -> Subtopic) with 220px max height cap
           if (liveTopics.isNotEmpty)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Scrollbar(
-                  thumbVisibility: true,
+            Container(
+              decoration: BoxDecoration(
+                color: colors.recessed,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.surfaceBorder),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
                   child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(right: 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: _buildDesktopSyllabusTree(liveTopics, selectedCourse),
@@ -1321,10 +1327,13 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           // Mode Toggle & Duration Presets Row
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               // Pill Toggle: [ Focus ] vs [ Stopwatch ]
               Container(
@@ -1365,6 +1374,7 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
                   ),
                 ),
             ],
+          ),
           ),
 
           const SizedBox(height: 24),
@@ -1460,7 +1470,9 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Cycle ${(todaySessionsCount % 5) + 1} of 5 Planned',
+                      isStopwatch
+                          ? 'Stopwatch • Open-ended Flow'
+                          : 'Cycle ${(todaySessionsCount % 5) + 1} of 5 Planned',
                       style: GoogleFonts.jetBrainsMono(
                         color: colors.textMuted,
                         fontSize: 10.5,
@@ -1625,37 +1637,41 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
               color: colors.recessed,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.verified_user_rounded, size: 14, color: colors.success),
-                    const SizedBox(width: 6),
-                    Text(
-                      'STAY IN FLOW • DISTRACTIONS BLOCKED',
-                      style: GoogleFonts.jetBrainsMono(
-                        color: colors.success,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.verified_user_rounded, size: 14, color: colors.success),
+                      const SizedBox(width: 6),
+                      Text(
+                        'STAY IN FLOW • DISTRACTIONS BLOCKED',
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.success,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                Text(
-                  isStopwatch
-                      ? 'CONTINUOUS COUNT-UP • NO TARGET INTERVAL'
-                      : 'CURRENT INTERVAL: $targetFocusMins MIN FOCUS + $shortBreakMins MIN RESET',
-                  style: GoogleFonts.jetBrainsMono(
-                    color: colors.textMuted,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
+                    ],
                   ),
-                ),
-              ],
+                  Text(
+                    isStopwatch
+                        ? 'CONTINUOUS COUNT-UP • NO TARGET INTERVAL'
+                        : 'CURRENT INTERVAL: $targetFocusMins MIN FOCUS + $shortBreakMins MIN RESET',
+                    style: GoogleFonts.jetBrainsMono(
+                      color: colors.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
 
@@ -1845,7 +1861,12 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
                     ),
                   ),
                   const SizedBox(height: 6),
-                  _summaryRow('Status', timerState.status == TimerStatus.running ? 'Focusing' : 'Paused'),
+                  _summaryRow(
+                    'Status',
+                    timerState.status == TimerStatus.running
+                        ? 'Focusing'
+                        : (timerState.status == TimerStatus.paused ? 'Paused' : 'Ready'),
+                  ),
                 ] else ...[
                   _summaryRow('Target Focus', '$targetFocusMins min'),
                   const SizedBox(height: 6),
@@ -1860,36 +1881,40 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
           const SizedBox(height: 20),
 
           // Today's Deep Work Output
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                "TODAY'S DEEP WORK OUTPUT",
-                style: GoogleFonts.jetBrainsMono(
-                  color: colors.textMuted,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.success.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  cycleCount > 0 ? '94% VELOCITY' : 'READY TO START',
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  "TODAY'S DEEP WORK OUTPUT",
                   style: GoogleFonts.jetBrainsMono(
-                    color: colors.success,
-                    fontSize: 9.5,
+                    color: colors.textMuted,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
                   ),
                 ),
-              ),
-            ],
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: colors.success.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    cycleCount > 0 ? '94% VELOCITY' : 'READY TO START',
+                    style: GoogleFonts.jetBrainsMono(
+                      color: colors.success,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
 
@@ -1921,89 +1946,106 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
           ),
           const SizedBox(height: 12),
 
-          // Segmented Cycle Tracker (Configurable)
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              InkWell(
-                onTap: _showTargetCyclesDialog,
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2.0),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$cycleCount / $targetCycles cycles completed',
-                        style: GoogleFonts.jetBrainsMono(
-                          color: colors.textPrimary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
+          // Segmented Cycle Tracker (Focus/Pomodoro mode only)
+          if (timerState.timerType != TimerType.stopwatch) ...[
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  InkWell(
+                    onTap: _showTargetCyclesDialog,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2.0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$cycleCount / $targetCycles cycles completed',
+                            style: GoogleFonts.jetBrainsMono(
+                              color: colors.textPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.tune_rounded, size: 12, color: colors.secondary),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Icon(Icons.tune_rounded, size: 12, color: colors.secondary),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              Text(
-                '${((cycleCount / targetCycles) * 100).toInt()}% target',
-                style: GoogleFonts.jetBrainsMono(
-                  color: colors.textMuted,
-                  fontSize: 10.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: List.generate(_targetCycles, (idx) {
-              final isCompleted = idx < cycleCount;
-              final isCurrent = idx == cycleCount && timerState.status == TimerStatus.running;
-              return Expanded(
-                child: Container(
-                  height: 6,
-                  margin: EdgeInsets.only(right: idx < _targetCycles - 1 ? 4 : 0),
-                  decoration: BoxDecoration(
-                    color: isCompleted
-                        ? colors.primary
-                        : (isCurrent ? colors.secondary : colors.surfaceBorder),
-                    borderRadius: BorderRadius.circular(2),
+                  Text(
+                    '${((cycleCount / targetCycles) * 100).toInt()}% target',
+                    style: GoogleFonts.jetBrainsMono(
+                      color: colors.textMuted,
+                      fontSize: 10.5,
+                    ),
                   ),
-                ),
-              );
-            }),
-          ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: List.generate(_targetCycles, (idx) {
+                final isCompleted = idx < cycleCount;
+                final isCurrent = idx == cycleCount && timerState.status == TimerStatus.running;
+                return Expanded(
+                  child: Container(
+                    height: 6,
+                    margin: EdgeInsets.only(right: idx < _targetCycles - 1 ? 4 : 0),
+                    decoration: BoxDecoration(
+                      color: isCompleted
+                          ? colors.primary
+                          : (isCurrent ? colors.secondary : colors.surfaceBorder),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ] else
+            Text(
+              'Open-ended Focus • $cycleCount sessions logged today',
+              style: GoogleFonts.jetBrainsMono(
+                color: colors.textMuted,
+                fontSize: 11,
+              ),
+            ),
 
           const SizedBox(height: 20),
 
           // Today's Ledger (Recent Completed Sessions)
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                "TODAY'S LEDGER",
-                style: GoogleFonts.jetBrainsMono(
-                  color: colors.textMuted,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  "TODAY'S LEDGER",
+                  style: GoogleFonts.jetBrainsMono(
+                    color: colors.textMuted,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
                 ),
-              ),
-              Text(
-                '$cycleCount Blocks logged',
-                style: GoogleFonts.jetBrainsMono(
-                  color: colors.primary,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
+                Text(
+                  '$cycleCount Blocks logged',
+                  style: GoogleFonts.jetBrainsMono(
+                    color: colors.primary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 8),
 
