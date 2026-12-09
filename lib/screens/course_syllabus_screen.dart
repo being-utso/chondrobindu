@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../models/routine_models.dart';
 import '../models/assessment_model.dart';
 import '../models/syllabus_node.dart';
 import '../widgets/batch_add_materials_dialog.dart';
+import '../widgets/import/syllabus_review_screen.dart';
 import '../theme/app_theme.dart';
 import 'course_assessment_screen.dart';
 import 'course_attendance_screen.dart';
@@ -51,6 +53,7 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
 
   List<SyllabusNode>? _localNodes;
   String? _currentCourseCode;
+  Timer? _progressDebounce;
   String? _currentCourseName;
   String? _currentCourseType;
   bool _currentUseManualAttendanceOverride = false;
@@ -80,6 +83,7 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
 
   @override
   void dispose() {
+    _progressDebounce?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -426,7 +430,18 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
     return parsed;
   }
 
-  /// Saves the complete SyllabusNode tree to Firestore
+  /// Debounces rapid topic checkbox toggles to protect Firebase Spark daily write quota.
+  void _debouncedSaveProgress(List<SyllabusNode> nodes) {
+    setState(() {
+      _localNodes = nodes;
+    });
+    _progressDebounce?.cancel();
+    _progressDebounce = Timer(const Duration(milliseconds: 450), () {
+      _saveSyllabusToFirestore(nodes);
+    });
+  }
+
+  /// Saves the complete SyllabusNode tree to Firestore in a single nested course document write.
   Future<void> _saveSyllabusToFirestore(List<SyllabusNode> nodes) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
@@ -436,6 +451,8 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
     });
 
     final serializedData = nodes.map((n) => n.toMap()).toList();
+    final totalLeaves = nodes.fold<int>(0, (acc, n) => acc + n.totalLeafCount);
+    final completedLeaves = nodes.fold<int>(0, (acc, n) => acc + n.completedLeafCount);
 
     try {
       await FirebaseFirestore.instance
@@ -445,6 +462,9 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
           .doc(widget.courseId)
           .update({
         'syllabusData': serializedData,
+        'totalTopicsCount': totalLeaves,
+        'completedTopicsCount': completedLeaves,
+        'schemaV': 2,
         'lastUpdated': FieldValue.serverTimestamp(),
       });
     } catch (e) {
@@ -483,26 +503,76 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
   }
 
   Future<void> _processSyllabusText(String rawText, List<SyllabusNode> existingNodes) async {
-    final cleanedText = rawText
-        .split('\n')
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty)
-        .join('\n');
-
-    if (cleanedText.isEmpty) {
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(backgroundColor: Color(0xFFEF4444), content: Text('Provided text is empty.')),
       );
       return;
     }
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('On-device syllabus parser will be connected in Checkpoint 2.'),
+    if (!mounted) return;
+    final previousNodes = List<SyllabusNode>.from(existingNodes);
+    final courseCode = (_currentCourseCode != null && _currentCourseCode!.trim().isNotEmpty)
+        ? _currentCourseCode!.trim()
+        : 'COURSE';
+
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => SyllabusReviewScreen(
+          rawText: trimmed,
+          courseCode: courseCode,
+          courseTitle: courseCode,
+          existingNodes: existingNodes,
+          onSave: (resultNodes, replaceExisting) async {
+            await _saveSyllabusToFirestore(resultNodes);
+            if (!mounted) return;
+            final colors = AppColors.of(context);
+            final messenger = ScaffoldMessenger.of(context);
+            messenger.hideCurrentSnackBar();
+            messenger.showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 5),
+                backgroundColor: colors.surface,
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: colors.surfaceBorder),
+                ),
+                content: Text(
+                  'Syllabus imported (${resultNodes.length} chapters)',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                action: SnackBarAction(
+                  label: 'UNDO',
+                  textColor: colors.secondary,
+                  onPressed: () async {
+                    await _saveSyllabusToFirestore(previousNodes);
+                    if (mounted) {
+                      messenger.hideCurrentSnackBar();
+                      messenger.showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 3),
+                          backgroundColor: colors.surface,
+                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                            'Import reverted',
+                            style: GoogleFonts.plusJakartaSans(color: colors.textPrimary),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            );
+          },
         ),
-      );
-    }
+      ),
+    );
   }
 
   Future<void> _processSyllabusImage(Uint8List imageBytes) async {
@@ -1437,7 +1507,7 @@ class _CourseSyllabusScreenState extends ConsumerState<CourseSyllabusScreen> {
                   root.updateHierarchicalCompletion();
                 }
               });
-              _saveSyllabusToFirestore(allNodes);
+              _debouncedSaveProgress(allNodes);
             }
           },
           title: Text(
