@@ -8,8 +8,12 @@ import 'package:intl/intl.dart';
 import '../core/theme/app_colors.dart';
 import '../models/course_model.dart';
 import '../models/routine_models.dart';
+import '../models/routine_slot_model.dart';
+import '../providers/firestore_providers.dart';
 import '../providers/user_profile_provider.dart';
+import '../repositories/routine_repository.dart';
 import '../widgets/app_preloader.dart';
+import '../widgets/import/routine_review_builder_screen.dart';
 import '../widgets/multi_modal_import_sheet.dart';
 import 'attendance_matrix_screen.dart';
 import 'package:chondrobindu/utils/safe_haptics.dart';
@@ -2319,13 +2323,80 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
         (profile.collegeClass?.trim().isEmpty ?? true);
   }
 
+  Future<void> _openRoutineReviewBuilder(
+    BuildContext context, {
+    required String rawText,
+    required bool startInGridMode,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> courses,
+  }) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+
+    final profile = ref.read(userProfileProvider);
+    final isUni = profile.isUniversityStudent;
+    final availableNames = isUni
+        ? courses
+            .map((c) => (c.data()['courseCode'] as String? ?? c.data()['title'] as String? ?? '').trim())
+            .where((s) => s.isNotEmpty)
+            .toList()
+        : (ref.read(activeSyllabusSubjectsStreamProvider).value ?? [])
+            .map((s) => s.title.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+
+    final repo = RoutineRepository();
+    final existingSlots = ref.read(weeklyRoutineStreamProvider).value ?? <RoutineSlot>[];
+    final previousSlots = List<RoutineSlot>.from(existingSlots);
+
+    if (!context.mounted) return;
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => RoutineReviewBuilderScreen(
+          initialRawText: rawText,
+          startInGridMode: startInGridMode,
+          isUniversityTrack: isUni,
+          availableSubjectNames: availableNames,
+          existingSlots: existingSlots,
+          onSave: (finalSlots, replaceExisting) async {
+            await repo.saveWeeklyRoutineSlots(uid, finalSlots);
+            if (!context.mounted) return;
+            final colors = AppColors.of(context);
+            final messenger = ScaffoldMessenger.of(context);
+            messenger.hideCurrentSnackBar();
+            messenger.showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 5),
+                backgroundColor: colors.surface,
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: colors.surfaceBorder),
+                ),
+                content: Text(
+                  'Routine saved (${finalSlots.length} slots)',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                action: SnackBarAction(
+                  label: 'UNDO',
+                  textColor: colors.secondary,
+                  onPressed: () async {
+                    await repo.saveWeeklyRoutineSlots(uid, previousSlots);
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   /// Open Multi-Modal Intake Sheet for On-Device Routine Import (College & University only)
   void _showSmartImportSource(BuildContext context, List<QueryDocumentSnapshot<Map<String, dynamic>>> courses) {
-    final profile = ref.read(userProfileProvider);
-    final isAdmission = !profile.isUniversityStudent &&
-        profile.primaryTarget != 'HSC Candidate / Board Exam' &&
-        (profile.collegeClass?.trim().isEmpty ?? true);
-    if (isAdmission) return;
+    if (_isAdmissionTrack) return;
 
     MultiModalImportSheet.show(
       context: context,
@@ -2339,10 +2410,11 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
           );
           return;
         }
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('On-device routine parser will be connected in Checkpoint 3.'),
-          ),
+        _openRoutineReviewBuilder(
+          context,
+          rawText: text,
+          startInGridMode: false,
+          courses: courses,
         );
       },
       onProcessImage: (bytes) {
@@ -2561,15 +2633,37 @@ class _RoutineScreenState extends ConsumerState<RoutineScreen> {
                                           ),
                                           if (!_isAdmissionTrack) ...[
                                             const SizedBox(height: 16),
-                                            OutlinedButton.icon(
-                                              style: OutlinedButton.styleFrom(
-                                                side: BorderSide(color: accentColor, width: 0.8),
-                                                foregroundColor: accentColor,
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                              ),
-                                              onPressed: () => _showSmartImportSource(context, courses),
-                                              icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                                              label: Text('Import Class Routine', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                            Wrap(
+                                              spacing: 10,
+                                              runSpacing: 8,
+                                              alignment: WrapAlignment.center,
+                                              children: [
+                                                OutlinedButton.icon(
+                                                  style: OutlinedButton.styleFrom(
+                                                    side: BorderSide(color: accentColor, width: 0.8),
+                                                    foregroundColor: accentColor,
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                                  ),
+                                                  onPressed: () => _showSmartImportSource(context, courses),
+                                                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                                                  label: Text('Import Class Routine', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                                ),
+                                                ElevatedButton.icon(
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: colors.primary,
+                                                    foregroundColor: colors.background,
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                                  ),
+                                                  onPressed: () => _openRoutineReviewBuilder(
+                                                    context,
+                                                    rawText: '',
+                                                    startInGridMode: true,
+                                                    courses: courses,
+                                                  ),
+                                                  icon: const Icon(Icons.grid_on_rounded, size: 16),
+                                                  label: Text('Manual Grid Builder', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                                ),
+                                              ],
                                             ),
                                           ],
                                         ],

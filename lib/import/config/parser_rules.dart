@@ -112,4 +112,52 @@ class ParserRules {
     r'\b(?:Dr|Prof|Mr|Mrs|Ms|Md|St|vs|etc|e\.g|i\.e|Fig|Eq|No|Ch|Sec|Vol|pp)\.$',
     caseSensitive: false,
   );
+
+  /// Day-of-week mapping (ISO weekday: 1 = Monday ... 7 = Sunday).
+  /// Supports English full/short names and Bangla day names.
+  static const Map<String, int> dayNameToIsoWeekday = {
+    'monday': 1,
+    'mon': 1,
+    'সোমবার': 1,
+    'সোম': 1,
+    'tuesday': 2,
+    'tue': 2,
+    'tues': 2,
+    'মঙ্গলবার': 2,
+    'মঙ্গল': 2,
+    'wednesday': 3,
+    'wed': 3,
+    'বুধবার': 3,
+    'বুধ': 3,
+    'thursday': 4,
+    'thu': 4,
+    'thur': 4,
+    'thurs': 4,
+    'বৃহস্পতিবার': 4,
+    'বৃহঃ': 4,
+    'বৃহস্পতি': 4,
+    'friday': 5,
+    'fri': 5,
+    'শুক্রবার': 5,
+    'শুক্র': 5,
+    'saturday': 6,
+    'sat': 6,
+    'শনিবার': 6,
+    'শনি': 6,
+    'sunday': 7,
+    'sun': 7,
+    'রবিবার': 7,
+    'রবি': 7,
+  };
+
+  /// Time range regex: e.g. "9:00-9:50", "09.00 AM - 10.30 AM", "10:00 to 11:15", "2:00 PM - 3:30 PM"
+  static final RegExp timeRangePattern = RegExp(
+    r'(\d{1,2}[:.]\d{2}\s*(?:AM|PM|am|pm)?)\s*(?:[-–—]|to)\s*(\d{1,2}[:.]\d{2}\s*(?:AM|PM|am|pm)?)',
+  );
+
+  /// Room pattern: e.g. "Room 302", "R-204", "ECE-402", "Lab 2", "LT-1"
+  static final RegExp roomPattern = RegExp(
+    r'\b(?:Room\s*#?\s*[A-Za-z0-9\-]+|R\s*-\s*\d+[A-Za-z]?|LT\s*-\s*\d+|Lab\s*[-]?\s*[A-Za-z0-9]+|ECE\s*[-]?\s*\d+)\b',
+    caseSensitive: false,
+  );
 }

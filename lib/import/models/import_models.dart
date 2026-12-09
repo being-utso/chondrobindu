@@ -135,3 +135,64 @@ class PositionedTextItem {
     this.pageIndex = 0,
   });
 }
+
+/// A parsed class/subject routine slot for the Routine Review & Grid Builder.
+class ParsedRoutineSlot {
+  final String id;
+  final int dayOfWeek; // 1 = Monday .. 7 = Sunday
+  final String startTime;
+  final String endTime;
+  final String courseCode;
+  final String courseTitle;
+  final String room;
+  final String teacher;
+  final bool isLab;
+  final ConfidenceLevel confidence;
+  final bool isSelected;
+  final String rawLine;
+
+  const ParsedRoutineSlot({
+    required this.id,
+    required this.dayOfWeek,
+    required this.startTime,
+    required this.endTime,
+    required this.courseCode,
+    this.courseTitle = '',
+    this.room = '',
+    this.teacher = '',
+    this.isLab = false,
+    this.confidence = ConfidenceLevel.high,
+    this.isSelected = true,
+    this.rawLine = '',
+  });
+
+  ParsedRoutineSlot copyWith({
+    String? id,
+    int? dayOfWeek,
+    String? startTime,
+    String? endTime,
+    String? courseCode,
+    String? courseTitle,
+    String? room,
+    String? teacher,
+    bool? isLab,
+    ConfidenceLevel? confidence,
+    bool? isSelected,
+    String? rawLine,
+  }) {
+    return ParsedRoutineSlot(
+      id: id ?? this.id,
+      dayOfWeek: dayOfWeek ?? this.dayOfWeek,
+      startTime: startTime ?? this.startTime,
+      endTime: endTime ?? this.endTime,
+      courseCode: courseCode ?? this.courseCode,
+      courseTitle: courseTitle ?? this.courseTitle,
+      room: room ?? this.room,
+      teacher: teacher ?? this.teacher,
+      isLab: isLab ?? this.isLab,
+      confidence: confidence ?? this.confidence,
+      isSelected: isSelected ?? this.isSelected,
+      rawLine: rawLine ?? this.rawLine,
+    );
+  }
+}
