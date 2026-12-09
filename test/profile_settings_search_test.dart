@@ -294,11 +294,11 @@ void main() {
       expect(find.text('JOURNAL ENTRIES'), findsOneWidget);
       expect(find.text('Deep Work on Signals'), findsOneWidget);
 
-      // 5. Tap on Journal entry result and verify tab navigation to Tab 4
+      // 5. Tap on Journal entry result and verify tab navigation to Tab 5
       await tester.tap(find.text('Deep Work on Signals'));
       await tester.pumpAndSettle();
 
-      expect(selectedTab, equals(4));
+      expect(selectedTab, equals(5));
     });
   });
 

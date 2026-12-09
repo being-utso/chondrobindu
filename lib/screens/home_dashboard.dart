@@ -26,6 +26,7 @@ import '../services/syllabus_factory.dart';
 import '../utils/safe_haptics.dart';
 import '../widgets/app_preloader.dart';
 import 'attendance_matrix_screen.dart';
+import 'insights_screen.dart';
 import 'journal_screen.dart';
 import 'routine_screen.dart';
 import 'term_performance_screen.dart';
@@ -2740,7 +2741,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     colors: colors,
                     onTap: () {
                       SafeHaptics.lightImpact();
-                      ref.read(navigationIndexProvider.notifier).state = 4;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const JournalScreen()),
+                      );
                     },
                   ),
                 ),
@@ -2781,7 +2785,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     icon: Icons.insert_chart_outlined_rounded,
                     iconColor: colors.primary,
                     colors: colors,
-                    onTap: () => ref.read(navigationIndexProvider.notifier).state = 3,
+                    onTap: () => ref.read(navigationIndexProvider.notifier).state = 4,
                   ),
                 ),
               ],
@@ -2807,7 +2811,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                     icon: Icons.analytics_outlined,
                     iconColor: colors.secondary,
                     colors: colors,
-                    onTap: () => ref.read(navigationIndexProvider.notifier).state = 5,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const InsightsScreen()),
+                    ),
                   ),
                 ),
               ],

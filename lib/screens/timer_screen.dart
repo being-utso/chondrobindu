@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../core/theme/app_colors.dart';
+import '../groups/widgets/timer_group_broadcast_bar.dart';
 import '../models/course_model.dart';
 import '../models/routine_models.dart';
 import '../models/study_session_model.dart';
@@ -308,6 +309,8 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
               children: [
                 // Top Ribbon & Status Header
                 _buildDesktopTopRibbon(statusContext, isBreak, isRunning, isPaused),
+                const SizedBox(height: 12),
+                const TimerGroupBroadcastBar(),
                 const SizedBox(height: 20),
 
                 // 3-Column Studio Grid Layout (320px - Flex Center - 320px)

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
+import '../groups/widgets/groups_home_screen.dart';
 import '../providers/nav_provider.dart';
 import '../widgets/desktop_nav_bar.dart';
 import 'courses_screen.dart';
@@ -12,13 +13,14 @@ import 'timer_screen.dart';
 
 /// Unified stateful desktop navigation shell (width >= 800px).
 /// Embeds [DesktopNavBar] (60px) pinned at the top and an [IndexedStack] body
-/// supporting 6 core workspaces:
+/// supporting 7 core workspaces:
 /// 0: Home Command Center
 /// 1: Courses & Granular Syllabus Workspace
 /// 2: Deep Focus Timer
-/// 3: Timetable Matrix & Planner
-/// 4: Academic Journal & Brain Dump
-/// 5: Academic Analytics & Insights
+/// 3: Study Groups
+/// 4: Timetable Matrix & Planner
+/// 5: Academic Journal & Brain Dump
+/// 6: Academic Analytics & Insights
 class MainShell extends ConsumerStatefulWidget {
   final int initialIndex;
 
@@ -35,6 +37,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     HomeScreen(),
     CoursesScreen(),
     TimerScreen(),
+    GroupsHomeScreen(),
     PlannerScreen(),
     JournalScreen(),
     InsightsScreen(),

@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:showcaseview/showcaseview.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
+import '../groups/widgets/groups_home_screen.dart';
 import '../providers/nav_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/theme_provider.dart';
@@ -16,7 +17,6 @@ import '../utils/safe_haptics.dart';
 import '../widgets/app_loading_screen.dart';
 import '../widgets/app_logo.dart';
 import 'home_dashboard.dart';
-import 'insights_screen.dart';
 import 'journal_screen.dart';
 import 'main_shell.dart';
 import 'onboarding_screen.dart';
@@ -27,8 +27,8 @@ import 'timer_screen.dart';
 import 'university_dashboard_screen.dart';
 
 /// Main Mobile Navigation Shell wrapping:
-/// - Top App Bar: Compact brand logo + action icons (Journal, Theme toggle, Notifications, Profile avatar).
-/// - Bottom Dock (6 tabs): [ Home | Courses | Timer | Planner | Journal | Insights ]
+/// - Top App Bar: Compact brand logo + action icons (Journal, Theme Toggle, Notifications, Profile Avatar).
+/// - Bottom Dock (5 tabs): [ Home | Courses | Timer | Groups | Planner ]
 class MainNavigationScreen extends ConsumerStatefulWidget {
   const MainNavigationScreen({super.key});
 
@@ -85,18 +85,17 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Mobile tab screens (6 tabs: Home, Courses/Syllabus, Timer, Planner, Journal, Insights)
+    // Mobile tab screens (5 tabs: Home, Courses/Syllabus, Timer, Groups, Planner)
     final List<Widget> screens = [
       const HomeDashboardScreen(),
       isUni ? const UniversityDashboardScreen() : const SyllabusScreen(),
       const TimerScreen(),
+      const GroupsHomeScreen(),
       const PlannerScreen(),
-      const JournalScreen(),
-      const InsightsScreen(),
     ];
 
-    // Synchronized 6-tab dock index matching desktop exactly:
-    // 0: Home, 1: Courses, 2: Timer, 3: Planner, 4: Journal, 5: Insights
+    // Synchronized 5-tab dock index matching Desktop 0..4:
+    // 0: Home, 1: Courses, 2: Timer, 3: Groups, 4: Planner
     final int effectiveMobileIndex = selectedIndex.clamp(0, screens.length - 1);
 
     final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
@@ -195,7 +194,9 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
           icon: Icon(Icons.edit_note_rounded, color: colors.textMuted, size: 21),
           onPressed: () {
             SafeHaptics.selectionClick();
-            ref.read(navigationIndexProvider.notifier).state = 4;
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const JournalScreen()),
+            );
           },
         ),
 
@@ -242,7 +243,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
           onPressed: () {
             SafeHaptics.selectionClick();
             // Jump to Planner tab to view timeline/alerts
-            ref.read(navigationIndexProvider.notifier).state = 3;
+            ref.read(navigationIndexProvider.notifier).state = 4;
           },
         ),
 
@@ -357,19 +358,14 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                   label: 'Timer',
                 ),
                 const NavigationDestination(
+                  icon: Icon(Icons.groups_outlined),
+                  selectedIcon: Icon(Icons.groups_rounded),
+                  label: 'Groups',
+                ),
+                const NavigationDestination(
                   icon: Icon(Icons.calendar_month_outlined),
                   selectedIcon: Icon(Icons.calendar_month_rounded),
                   label: 'Planner',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.auto_stories_outlined),
-                  selectedIcon: Icon(Icons.auto_stories_rounded),
-                  label: 'Journal',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.insights_outlined),
-                  selectedIcon: Icon(Icons.insights_rounded),
-                  label: 'Insights',
                 ),
               ],
             ),

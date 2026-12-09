@@ -1347,7 +1347,7 @@ class HomeScreen extends ConsumerWidget {
               InkWell(
                 onTap: () {
                   SafeHaptics.selectionClick();
-                  ref.read(navigationIndexProvider.notifier).state = 3; // Planner
+                  ref.read(navigationIndexProvider.notifier).state = 4; // Planner
                 },
                 child: Text(
                   'View All →',

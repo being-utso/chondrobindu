@@ -7114,22 +7114,26 @@ void main() {
         expect(find.byType(HomeScreen), findsOneWidget);
 
         // Tap Courses tab
-        await tester.tap(find.text('Courses'));
+        await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Courses')));
         await tester.pumpAndSettle();
         expect(find.byType(CoursesScreen), findsOneWidget);
 
         // Tap Timer tab
-        await tester.tap(find.text('Timer'));
+        await tester.tap(find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Timer')));
         await tester.pumpAndSettle();
         expect(find.byType(TimerScreen), findsOneWidget);
 
         // Tap Planner tab
-        await tester.tap(find.text('Planner'));
+        final plannerTab = find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Planner'));
+        await tester.ensureVisible(plannerTab);
+        await tester.tap(plannerTab);
         await tester.pumpAndSettle();
         expect(find.byType(PlannerScreen), findsOneWidget);
 
         // Tap Journal tab
-        await tester.tap(find.text('Journal'));
+        final journalTab = find.descendant(of: find.byType(DesktopNavBar), matching: find.text('Journal'));
+        await tester.ensureVisible(journalTab);
+        await tester.tap(journalTab);
         await tester.pumpAndSettle();
         expect(find.byType(JournalScreen), findsOneWidget);
       });
