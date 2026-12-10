@@ -39,7 +39,8 @@ class GroupsWorkspaceScreen extends ConsumerStatefulWidget {
   ConsumerState<GroupsWorkspaceScreen> createState() => _GroupsWorkspaceScreenState();
 }
 
-class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen> {
+class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
+    with WidgetsBindingObserver {
   int _tabIndex = 0; // 0: Live, 1: Leaderboard, 2: Members, 3: Settings
   bool _showDiscover = false;
   List<GroupMember> _membersMeta = const [];
@@ -49,6 +50,7 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(groupsWorkspaceActiveProvider.notifier).state = true;
@@ -68,7 +70,15 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    final foreground = state == AppLifecycleState.resumed;
+    ref.read(groupsForegroundProvider.notifier).state = foreground;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     try {
       ref.read(groupsWorkspaceActiveProvider.notifier).state = false;
     } catch (_) {}

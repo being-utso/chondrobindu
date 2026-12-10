@@ -1,21 +1,35 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/user_profile_provider.dart';
 import '../models/study_group_models.dart';
+import '../repositories/groups_repository.dart';
 import '../repositories/i_groups_repository.dart';
 import '../repositories/mock_groups_repository.dart';
 
 /// Layer 1 mock state mode (normal, empty, loading, offline, limited).
 final mockGroupsModeProvider = StateProvider<MockGroupsMode>((ref) => MockGroupsMode.normal);
 
+/// Whether to use the Layer 1 in-memory mock instead of Cloud Firestore.
+/// Automatically `false` when Firebase is initialized (Layer 2 production),
+/// and `true` in unit/widget tests without Firebase.
+final useMockGroupsProvider = StateProvider<bool>((ref) => Firebase.apps.isEmpty);
+
+/// Tracks whether the app is currently in the foreground so live listeners detach on blur/background.
+final groupsForegroundProvider = StateProvider<bool>((ref) => true);
+
 /// Simulated offline flag for Layer 1 review (or connectivity fallback).
 final groupsOfflineProvider = StateProvider<bool>((ref) => false);
 
 final groupsRepositoryProvider = Provider<IGroupsRepository>((ref) {
-  final mode = ref.watch(mockGroupsModeProvider);
-  final repo = MockGroupsRepository(mode: mode);
-  ref.onDispose(repo.dispose);
-  return repo;
+  final useMock = ref.watch(useMockGroupsProvider);
+  if (useMock) {
+    final mode = ref.watch(mockGroupsModeProvider);
+    final repo = MockGroupsRepository(mode: mode);
+    ref.onDispose(repo.dispose);
+    return repo;
+  }
+  return GroupsRepository();
 });
 
 /// Cached list of the user's joined study groups (no background listeners).
@@ -44,10 +58,12 @@ final activeBroadcastGroupIdsProvider = Provider<List<String>>((ref) {
 /// Currently visible group in the Groups screen (controls single live listener).
 final activeGroupIdProvider = StateProvider<String?>((ref) => null);
 
-/// Live stream attached ONLY to [activeGroupIdProvider] while Groups screen is visible.
+/// Live stream attached ONLY to [activeGroupIdProvider] while the Groups UI is
+/// visible and the app is foregrounded; `.autoDispose` cancels on close/unmount.
 final activeGroupLiveMembersProvider =
-    StreamProvider.family<List<LiveMemberState>, String>((ref, gid) {
-  if (gid.isEmpty) return Stream.value(const []);
+    StreamProvider.autoDispose.family<List<LiveMemberState>, String>((ref, gid) {
+  final isForeground = ref.watch(groupsForegroundProvider);
+  if (gid.isEmpty || !isForeground) return Stream.value(const []);
   return ref.read(groupsRepositoryProvider).watchLiveMembers(gid);
 });
 
