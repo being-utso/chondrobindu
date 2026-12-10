@@ -7,9 +7,10 @@ import 'package:flutter/foundation.dart';
 import '../config/groups_remote_config.dart';
 import '../models/study_group_models.dart';
 import '../utils/study_clock.dart';
+import 'i_groups_repository.dart';
 
 /// Quota-protected Firestore repository for YPT-style Study Groups.
-class GroupsRepository {
+class GroupsRepository implements IGroupsRepository {
   GroupsRepository({FirebaseFirestore? firestore}) : _firestore = firestore;
 
   final FirebaseFirestore? _firestore;
@@ -53,6 +54,7 @@ class GroupsRepository {
   /// - `groups/{gid}/live/state`
   /// - `invites/{inviteCode}`
   /// - `users/{uid}.groupIds`
+  @override
   Future<StudyGroup> createGroup({
     required String uid,
     required String displayName,
@@ -161,6 +163,7 @@ class GroupsRepository {
   }
 
   /// Joins a group by 6-char invite code (1 invite read + 1 group read + 1 batch write).
+  @override
   Future<StudyGroup> joinByInviteCode({
     required String uid,
     required String displayName,
@@ -203,6 +206,7 @@ class GroupsRepository {
   }
 
   /// Joins an existing group by [gid] using a single atomic [WriteBatch].
+  @override
   Future<StudyGroup> joinByGroupId({
     required String uid,
     required String displayName,
@@ -278,6 +282,7 @@ class GroupsRepository {
   }
 
   /// Leaves a group in a single [WriteBatch].
+  @override
   Future<void> leaveGroup({
     required String uid,
     required String gid,
@@ -305,6 +310,7 @@ class GroupsRepository {
   }
 
   /// Admin/Owner kicks [targetUid] from the group.
+  @override
   Future<void> kickMember({
     required String targetUid,
     required String gid,
@@ -329,7 +335,55 @@ class GroupsRepository {
     }
   }
 
+  @override
+  Future<void> updateMemberRole({
+    required String gid,
+    required String targetUid,
+    required GroupRole role,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      final groupRef = db.collection('groups').doc(gid);
+      final batch = db.batch();
+      batch.update(groupRef.collection('members').doc(targetUid), {
+        'role': role.name,
+      });
+      if (role == GroupRole.admin) {
+        batch.update(groupRef, {
+          'admins': FieldValue.arrayUnion([targetUid]),
+        });
+      } else {
+        batch.update(groupRef, {
+          'admins': FieldValue.arrayRemove([targetUid]),
+        });
+      }
+      await batch.commit();
+      GroupsRemoteConfig.instance.recordWrite('groups_role', 2);
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> softDeleteGroup({required String gid}) async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      await db.collection('groups').doc(gid).update({
+        'deleted': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      GroupsRemoteConfig.instance.recordWrite('groups_delete', 1);
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
   /// Updates the caller's per-group privacy flags.
+  @override
   Future<void> updatePrivacyFlags({
     required String gid,
     required String uid,
@@ -353,6 +407,7 @@ class GroupsRepository {
   }
 
   /// Fetches groups by ID using `get()` + Firestore local cache (no background listeners).
+  @override
   Future<List<StudyGroup>> getMyGroups(List<String> groupIds) async {
     final db = _db;
     if (db == null || groupIds.isEmpty) return const [];
@@ -374,6 +429,7 @@ class GroupsRepository {
   }
 
   /// Fetches caller's personal stats summary (`users/{uid}/stats/summary`).
+  @override
   Future<PersonalStatsSummary> getPersonalStatsSummary(String uid) async {
     final db = _db;
     if (db == null || uid.isEmpty) return const PersonalStatsSummary();
@@ -388,6 +444,7 @@ class GroupsRepository {
   }
 
   /// Persists personal stats summary (`users/{uid}/stats/summary`).
+  @override
   Future<void> savePersonalStatsSummary(String uid, PersonalStatsSummary summary) async {
     final db = _db;
     if (db == null || uid.isEmpty) return;
@@ -404,6 +461,7 @@ class GroupsRepository {
 
   /// Fetches a single cached snapshot of `groups/{gid}/live/state` via `get()`
   /// (used by Home and Timer — zero live listeners).
+  @override
   Future<List<LiveMemberState>> getGroupLiveSnapshotOnce(String gid) async {
     final db = _db;
     if (db == null || gid.isEmpty) return const [];
@@ -426,6 +484,7 @@ class GroupsRepository {
   }
 
   /// Attaches a real-time listener ONLY to the currently visible group's live doc.
+  @override
   Stream<List<LiveMemberState>> watchLiveMembers(String gid) {
     final db = _db;
     if (db == null || gid.isEmpty) return Stream.value(const []);
@@ -444,6 +503,7 @@ class GroupsRepository {
   }
 
   /// Fetches group member metadata once (`get()`).
+  @override
   Future<List<GroupMember>> getGroupMembers(String gid) async {
     final db = _db;
     if (db == null || gid.isEmpty) return const [];
@@ -466,6 +526,7 @@ class GroupsRepository {
   }
 
   /// Browses public groups from directory shard docs (1-2 reads total, zero collection scans).
+  @override
   Future<List<DirectoryGroupItem>> browsePublicDirectory({String trackTag = ''}) async {
     final db = _db;
     if (db == null) return const [];
@@ -498,6 +559,7 @@ class GroupsRepository {
   }
 
   /// Submits a safety/abuse report for a group.
+  @override
   Future<void> reportGroup({
     required String gid,
     required String reporterUid,
@@ -517,6 +579,7 @@ class GroupsRepository {
 
   /// Repairs group live totals/streak entries from `users/{uid}/stats/summary`
   /// on app open/resume so group entries stay consistent with the personal source of truth.
+  @override
   Future<void> repairGroupEntriesFromSummary({
     required String uid,
     required String displayName,

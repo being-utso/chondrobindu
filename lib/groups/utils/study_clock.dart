@@ -149,6 +149,24 @@ class StudyClock {
     }
     return hash % shardCount;
   }
+
+  /// Formats [seconds] as `HH:MM:SS` for live ticking timers.
+  static String formatHms(int seconds) {
+    final s = seconds < 0 ? 0 : seconds;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    final rem = s % 60;
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${rem.toString().padLeft(2, '0')}';
+  }
+
+  /// Formats [seconds] compactly as `Xh Ym` or `Ym` for leaderboards & stats.
+  static String formatCompact(int seconds) {
+    final s = seconds < 0 ? 0 : seconds;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    if (h > 0) return '${h}h ${m}m';
+    return '${m}m';
+  }
 }
 
 class StopPeriodUpdate {

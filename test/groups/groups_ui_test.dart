@@ -4,6 +4,7 @@ import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/providers/groups_providers.dart';
 import 'package:chondrobindu/groups/utils/study_clock.dart';
 import 'package:chondrobindu/groups/widgets/groups_home_screen.dart';
+import 'package:chondrobindu/groups/widgets/groups_mobile_sheet.dart';
 import 'package:chondrobindu/groups/widgets/home_study_groups_card.dart';
 import 'package:chondrobindu/groups/widgets/timer_group_broadcast_bar.dart';
 import 'package:chondrobindu/providers/firestore_providers.dart';
@@ -333,6 +334,62 @@ void main() {
       expect(find.textContaining('Rank #1'), findsOneWidget);
       expect(find.textContaining('5d streak'), findsOneWidget);
       expect(find.text('Broadcast to:'), findsOneWidget);
+    });
+
+    testWidgets('GroupsMobileSheet renders Live, Leaderboard, Members, Settings without overflow at 390x844 (Dark & Light)',
+        (tester) async {
+      GroupsRemoteConfig.instance.groupsEnabled = true;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const profile = UserProfile(
+        uid: 'u_rafi',
+        displayName: 'Rafi A.',
+        isLoaded: true,
+        isUniversityStudent: true,
+      );
+
+      for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(body: GroupsMobileSheet()),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump();
+
+        expect(find.text('YOUR TODAY'), findsOneWidget);
+        expect(find.text('STUDYING NOW'), findsOneWidget);
+        expect(find.text('EEE 101'), findsWidgets);
+
+        await tester.tap(find.text('Leaderboard'));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Day'), findsOneWidget);
+        expect(find.text('Week'), findsOneWidget);
+        expect(find.text('Month'), findsOneWidget);
+
+        await tester.tap(find.text('Members'));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Owner'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Settings'));
+        await tester.tap(find.text('Settings'));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('PRIVACY IN THIS GROUP'), findsOneWidget);
+        expect(find.text('INVITE CODE'), findsOneWidget);
+        expect(find.textContaining('group chat'), findsNothing);
+      }
     });
   });
 }

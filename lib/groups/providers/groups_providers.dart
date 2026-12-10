@@ -2,17 +2,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/user_profile_provider.dart';
 import '../models/study_group_models.dart';
-import '../repositories/groups_repository.dart';
+import '../repositories/i_groups_repository.dart';
+import '../repositories/mock_groups_repository.dart';
 
-final groupsRepositoryProvider = Provider<GroupsRepository>(
-  (ref) => GroupsRepository(),
-);
+/// Layer 1 mock state mode (normal, empty, loading, offline, limited).
+final mockGroupsModeProvider = StateProvider<MockGroupsMode>((ref) => MockGroupsMode.normal);
+
+/// Simulated offline flag for Layer 1 review (or connectivity fallback).
+final groupsOfflineProvider = StateProvider<bool>((ref) => false);
+
+final groupsRepositoryProvider = Provider<IGroupsRepository>((ref) {
+  final mode = ref.watch(mockGroupsModeProvider);
+  final repo = MockGroupsRepository(mode: mode);
+  ref.onDispose(repo.dispose);
+  return repo;
+});
 
 /// Cached list of the user's joined study groups (no background listeners).
 final myGroupsProvider = FutureProvider<List<StudyGroup>>((ref) async {
   final profile = ref.watch(userProfileProvider);
+  final repo = ref.watch(groupsRepositoryProvider);
+  if (repo is MockGroupsRepository) {
+    return repo.getMyGroups(profile.groupIds);
+  }
   if (!profile.isLoaded || profile.groupIds.isEmpty) return const [];
-  return ref.read(groupsRepositoryProvider).getMyGroups(profile.groupIds);
+  return repo.getMyGroups(profile.groupIds);
 });
 
 /// Group IDs currently toggled ON for live broadcasting from the Timer screen.
