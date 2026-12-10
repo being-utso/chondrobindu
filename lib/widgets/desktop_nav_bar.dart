@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/theme/app_colors.dart';
+import '../groups/config/groups_remote_config.dart';
+import '../groups/widgets/groups_nav_button.dart';
+import '../groups/widgets/groups_slide_over_panel.dart';
 import '../models/assessment_model.dart';
 import '../models/course_model.dart';
 import '../models/journal_entry_model.dart';
@@ -67,6 +70,20 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
         _showGlobalSearchPalette(context, ref);
       }
       return true;
+    }
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyG &&
+        GroupsRemoteConfig.instance.groupsEnabled &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !_isSearchDialogOpen) {
+      final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+      if (focusedWidget is! EditableText) {
+        SafeHaptics.selectionClick();
+        GroupsSlideOverPanel.show(context);
+        return true;
+      }
     }
     return false;
   }
@@ -417,6 +434,11 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
 
         // 2. Working Theme Toggle Pill (Lime / Indigo)
         _buildThemeTogglePill(ref, colors, isDark),
+
+        if (GroupsRemoteConfig.instance.groupsEnabled) ...[
+          SizedBox(width: isCompactDesktop ? 6.0 : 10.0),
+          const GroupsNavButton(isMobile: false),
+        ],
 
         SizedBox(width: isCompactDesktop ? 6.0 : 10.0),
 
@@ -1330,6 +1352,17 @@ class _GlobalSearchDialogState extends ConsumerState<_GlobalSearchDialog> {
         icon: Icons.insights_rounded,
         onActivate: () => _navigateToTab(5),
       ),
+      if (GroupsRemoteConfig.instance.groupsEnabled)
+        _QuickActionItem(
+          title: 'Open Study Groups',
+          subtitle: 'Live peer timers, leaderboards, and focus circles',
+          badge: 'G',
+          icon: Icons.group_outlined,
+          onActivate: () {
+            Navigator.pop(context);
+            GroupsSlideOverPanel.show(context);
+          },
+        ),
       _QuickActionItem(
         title: 'Profile & Preferences',
         subtitle: 'Academic track, theme, and cloud sync settings',

@@ -13,6 +13,7 @@ import 'services/notification_service.dart';
 import 'services/tour_service.dart';
 import 'core/theme/app_theme.dart';
 import 'groups/config/groups_remote_config.dart';
+import 'groups/widgets/groups_workspace_screen.dart';
 import 'providers/theme_provider.dart';
 
 /// Configures Firebase Auth persistence with graceful web fallbacks for Safari/WebKit
@@ -116,6 +117,35 @@ class ChondrobinduApp extends ConsumerWidget {
       },
       routes: {
         '/journal': (context) => const JournalScreen(initialTag: 'Study Sessions'),
+      },
+      onGenerateRoute: (settings) {
+        final name = settings.name ?? '';
+        if (GroupsRemoteConfig.instance.groupsEnabled) {
+          if (name == '/groups') {
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => const GroupsWorkspaceScreen(),
+            );
+          }
+          if (name.startsWith('/groups/')) {
+            final gid = name.substring('/groups/'.length).split('?').first;
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => GroupsWorkspaceScreen(initialGroupId: gid),
+            );
+          }
+          if (name.startsWith('/g/')) {
+            final code = name.substring('/g/'.length).split('?').first;
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => GroupsWorkspaceScreen(initialInviteCode: code),
+            );
+          }
+        }
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => const AuthWrapper(),
+        );
       },
     );
   }

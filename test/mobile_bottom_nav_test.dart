@@ -64,28 +64,30 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Verify all 6 tabs exist in the NavigationBar
+      // Verify all 5 dock tabs exist in the NavigationBar
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.text('Home'), findsWidgets);
       expect(find.text('Syllabus'), findsWidgets);
       expect(find.text('Timer'), findsWidgets);
       expect(find.text('Planner'), findsWidgets);
-      expect(find.text('Journal'), findsWidgets);
+      expect(find.text('Journal'), findsNothing);
       expect(find.text('Insights'), findsWidgets);
 
-      // Tap the Journal tab destination (index 4)
-      await tester.tap(find.text('Journal'));
+      // Tap the Insights tab destination (dock index 4 -> screen index 5)
+      await tester.tap(find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Insights'),
+      ));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(
         find.descendant(
           of: find.byType(NavigationBar),
-          matching: find.byIcon(Icons.auto_stories_rounded),
+          matching: find.byIcon(Icons.insights_rounded),
         ),
         findsOneWidget,
       );
-      expect(find.byType(JournalScreen), findsOneWidget);
     });
 
     testWidgets('top app bar journal icon jumps to Journal tab at index 4', (tester) async {

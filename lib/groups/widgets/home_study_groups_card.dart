@@ -3,18 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../providers/nav_provider.dart';
 import '../../providers/user_profile_provider.dart';
 import '../config/groups_remote_config.dart';
 import '../models/study_group_models.dart';
 import '../providers/groups_providers.dart';
 import '../utils/study_clock.dart';
+import 'groups_nav_button.dart';
 
 /// Compact Study Groups summary card for Home Dashboard (Desktop & Mobile).
 ///
 /// - Hidden completely when `GroupsRemoteConfig.instance.groupsEnabled == false`.
 /// - Uses cached data (`myGroupsProvider` + `get()` snapshot) — NEVER attaches a live listener on Home.
-/// - Empty state: "Join or create a group" CTA deep-linking to `Insights -> Groups`.
+/// - Empty state: "Join or create a group" CTA opening Study Groups layer/panel.
 class HomeStudyGroupsCard extends ConsumerWidget {
   const HomeStudyGroupsCard({super.key});
 
@@ -34,8 +34,7 @@ class HomeStudyGroupsCard extends ConsumerWidget {
     final now = DateTime.now();
 
     void openInsightsGroups() {
-      ref.read(insightsShowGroupsProvider.notifier).state = true;
-      ref.read(navigationIndexProvider.notifier).state = 5; // Insights
+      openStudyGroupsEntry(context, ref);
     }
 
     if (groups.isEmpty) {

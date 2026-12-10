@@ -40,6 +40,12 @@ final activeGroupLiveMembersProvider =
 /// Locally blocked member UIDs (hidden in Live and Leaderboard views, $0 cost).
 final blockedGroupUserIdsProvider = StateProvider<Set<String>>((ref) => const {});
 
+/// Controls whether the Study Groups slide-over panel or mobile layer is open.
+final groupsPanelOpenProvider = StateProvider<bool>((ref) => false);
+
+/// Controls whether the full `/groups` workspace route is currently active.
+final groupsWorkspaceActiveProvider = StateProvider<bool>((ref) => false);
+
 /// Controls whether Insights opens directly to its embedded Groups sub-tab.
 final insightsShowGroupsProvider = StateProvider<bool>((ref) => false);
 

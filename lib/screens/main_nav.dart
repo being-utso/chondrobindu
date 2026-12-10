@@ -7,6 +7,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:showcaseview/showcaseview.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
+import '../groups/config/groups_remote_config.dart';
+import '../groups/widgets/groups_nav_button.dart';
 import '../providers/nav_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/theme_provider.dart';
@@ -215,7 +217,11 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
           },
         ),
 
-        // 3. Notifications Bell Action Icon
+        // 3. Study Groups Action Icon (next to bell, flag-gated)
+        if (GroupsRemoteConfig.instance.groupsEnabled)
+          const GroupsNavButton(isMobile: true),
+
+        // 4. Notifications Bell Action Icon
         IconButton(
           tooltip: 'Notifications',
           visualDensity: VisualDensity.compact,
@@ -277,7 +283,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     );
   }
 
-  /// Mobile Bottom Dock with 6 tabs: [ Home | Courses | Timer | Planner | Journal | Insights ]
+  /// Mobile Bottom Dock with 5 tabs: [ Home | Courses | Timer | Planner | Insights ]
   Widget _buildMobileBottomDock(
     BuildContext context,
     int activeIndex,
@@ -285,6 +291,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     ChondrobinduThemeColors colors,
     bool isDark,
   ) {
+    final int dockIndex = activeIndex == 5 ? 4 : (activeIndex == 4 ? 0 : activeIndex.clamp(0, 3));
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
@@ -333,12 +340,12 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
               }),
             ),
             child: NavigationBar(
-              selectedIndex: activeIndex,
+              selectedIndex: dockIndex,
               labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               onDestinationSelected: (index) {
                 SafeHaptics.selectionClick();
                 TourService().dismissActiveTour();
-                ref.read(navigationIndexProvider.notifier).state = index;
+                ref.read(navigationIndexProvider.notifier).state = index == 4 ? 5 : index;
               },
               destinations: [
                 const NavigationDestination(
@@ -360,11 +367,6 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                   icon: Icon(Icons.calendar_month_outlined),
                   selectedIcon: Icon(Icons.calendar_month_rounded),
                   label: 'Planner',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.auto_stories_outlined),
-                  selectedIcon: Icon(Icons.auto_stories_rounded),
-                  label: 'Journal',
                 ),
                 const NavigationDestination(
                   icon: Icon(Icons.insights_outlined),
