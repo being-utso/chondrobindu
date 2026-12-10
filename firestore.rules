@@ -335,9 +335,51 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
+    // Checks whether [uid]'s profile stream matches [groupTrackTag] (when stream-locked).
+    function userMatchesGroupTrack(uid, groupTrackTag) {
+      let userExists = exists(/databases/$(database)/documents/users/$(uid));
+      let userDoc = userExists ? get(/databases/$(database)/documents/users/$(uid)).data : {};
+      let inst = ('institutionType' in userDoc && userDoc.institutionType is string)
+          ? userDoc.institutionType
+          : 'university';
+      let target = ('primaryTarget' in userDoc && userDoc.primaryTarget is string)
+          ? userDoc.primaryTarget
+          : '';
+      return !userExists ||
+             !(groupTrackTag is string) ||
+             groupTrackTag == '' ||
+             groupTrackTag == 'all' ||
+             (groupTrackTag == 'university' && inst == 'university') ||
+             ((groupTrackTag == 'college' || groupTrackTag == 'hsc') && inst == 'college' && (target == '' || target == 'HSC Candidate / Board Exam')) ||
+             (groupTrackTag == 'admission' && inst == 'college' && target != 'HSC Candidate / Board Exam');
+    }
+
+    function isAdminAcceptingJoinRequest(targetUid, addedList) {
+      return addedList.size() == 1 &&
+             addedList[0] is string &&
+             isGroupAdminOrOwner(addedList[0]) &&
+             exists(/databases/$(database)/documents/groups/$(addedList[0])/join_requests/$(targetUid));
+    }
+
     // 1. User private data: users/{uid} and all nested subcollections
     match /users/{uid} {
-      allow read, write: if isOwner(uid);
+      allow read, create, delete: if isOwner(uid);
+
+      allow update: if isOwner(uid) || (
+        isAuthenticated() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupIds']) &&
+        request.resource.data.groupIds is list &&
+        (!('groupIds' in resource.data) || (
+          resource.data.groupIds is list &&
+          request.resource.data.groupIds.hasAll(resource.data.groupIds) &&
+          request.resource.data.groupIds.size() == resource.data.groupIds.size() + 1 &&
+          isAdminAcceptingJoinRequest(uid, request.resource.data.groupIds.removeAll(resource.data.groupIds))
+        )) &&
+        (('groupIds' in resource.data) || (
+          request.resource.data.groupIds.size() == 1 &&
+          isAdminAcceptingJoinRequest(uid, request.resource.data.groupIds)
+        ))
+      );
 
       match /{document=**} {
         allow read, write: if isOwner(uid);
@@ -422,11 +464,27 @@ service cloud.firestore {
       match /members/{uid} {
         allow read: if isGroupMember(gid);
 
-        allow create: if isOwner(uid) &&
-                         isValidGroupMember(request.resource.data) &&
-                         request.resource.data.role in ['owner', 'member'] &&
-                         (request.resource.data.role != 'owner' ||
-                          getAfter(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid);
+        allow create: if (
+                           isOwner(uid) &&
+                           isValidGroupMember(request.resource.data) &&
+                           request.resource.data.role in ['owner', 'member'] &&
+                           (
+                             (request.resource.data.role == 'owner' &&
+                              getAfter(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid) ||
+                             (request.resource.data.role == 'member' &&
+                              (
+                                !('trackTag' in getAfter(/databases/$(database)/documents/groups/$(gid)).data) ||
+                                getAfter(/databases/$(database)/documents/groups/$(gid)).data.trackTag == '' ||
+                                userMatchesGroupTrack(uid, getAfter(/databases/$(database)/documents/groups/$(gid)).data.trackTag)
+                              ))
+                           )
+                         ) ||
+                         (
+                           isGroupAdminOrOwner(gid) &&
+                           isValidGroupMember(request.resource.data) &&
+                           request.resource.data.role == 'member' &&
+                           exists(/databases/$(database)/documents/groups/$(gid)/join_requests/$(uid))
+                         );
 
         allow update: if isAuthenticated() &&
                          isValidGroupMember(request.resource.data) &&
@@ -461,12 +519,16 @@ service cloud.firestore {
 
         allow update: if isAuthenticated() &&
                          (
-                           // Admin/owner kick: removing other member keys only
+                           // Admin/owner kick or join-request accept
                            (isGroupAdminOrOwner(gid) &&
-                            request.resource.data.diff(resource.data).addedKeys().size() == 0 &&
                             request.resource.data.diff(resource.data).changedKeys().size() == 0 &&
-                            request.resource.data.diff(resource.data).removedKeys().size() >= 1 &&
-                            request.resource.data.diff(resource.data).removedKeys().size() <= 50) ||
+                            (
+                              (request.resource.data.diff(resource.data).addedKeys().size() == 0 &&
+                               request.resource.data.diff(resource.data).removedKeys().size() >= 1 &&
+                               request.resource.data.diff(resource.data).removedKeys().size() <= 50) ||
+                              (request.resource.data.diff(resource.data).addedKeys().size() == 1 &&
+                               request.resource.data.diff(resource.data).removedKeys().size() == 0)
+                            )) ||
                            // Self presence/stats write (ZERO get()/exists() calls)
                            (request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.auth.uid]) &&
                             (
@@ -481,7 +543,27 @@ service cloud.firestore {
                          );
       }
 
-      // 3c. Group abuse/moderation reports
+      // 3c. Group join requests for invite-only groups
+      match /join_requests/{uid} {
+        allow read: if isOwner(uid) || isGroupAdminOrOwner(gid);
+
+        allow create: if isOwner(uid) &&
+                         request.resource.data.keys().hasAll(['uid', 'displayName', 'trackTag', 'status']) &&
+                         request.resource.data.uid == uid &&
+                         request.resource.data.status == 'pending' &&
+                         validStringLength(request.resource.data, 'displayName', 1, 40) &&
+                         (
+                           !('trackTag' in get(/databases/$(database)/documents/groups/$(gid)).data) ||
+                           get(/databases/$(database)/documents/groups/$(gid)).data.trackTag == '' ||
+                           userMatchesGroupTrack(uid, get(/databases/$(database)/documents/groups/$(gid)).data.trackTag)
+                         );
+
+        allow update: if false;
+
+        allow delete: if isOwner(uid) || isGroupAdminOrOwner(gid);
+      }
+
+      // 3d. Group abuse/moderation reports
       match /reports/{reporterUid} {
         allow read: if isOwner(reporterUid);
 
@@ -492,6 +574,25 @@ service cloud.firestore {
                          isFieldImmutableIfPresent('createdAt') &&
                          isValidGroupReport(request.resource.data, reporterUid);
       }
+    }
+
+    // 3e. Unique normalized group names lock collection
+    match /group_names/{nameKey} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+                       nameKey.size() > 0 &&
+                       nameKey.size() <= 80 &&
+                       request.resource.data.keys().hasAll(['gid', 'ownerUid', 'name']) &&
+                       request.resource.data.keys().hasOnly(['gid', 'ownerUid', 'name']) &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       validStringLength(request.resource.data, 'gid', 1, 64) &&
+                       validStringLength(request.resource.data, 'name', 1, 60);
+
+      allow update: if false;
+
+      allow delete: if isAuthenticated() &&
+                       resource.data.ownerUid == request.auth.uid;
     }
 
     // 4. Group invite codes

@@ -147,7 +147,14 @@ class GroupsRepository implements IGroupsRepository {
     };
 
     try {
+      final nameKey = StudyGroup.normalizeNameKey(safeName);
+      final normalizedTrack = StudyGroup.normalizeTrackTag(trackTag);
       final batch = db.batch();
+      batch.set(db.collection('group_names').doc(nameKey), {
+        'gid': resolvedGid,
+        'ownerUid': resolvedUid,
+        'name': safeName,
+      });
       batch.set(groupRef, group.toMap(isCreate: true));
       batch.set(groupRef.collection('members').doc(resolvedUid), member.toMap(isCreate: true));
       batch.set(groupRef.collection('live').doc('state'), {resolvedUid: initialEntry});
@@ -160,17 +167,21 @@ class GroupsRepository implements IGroupsRepository {
         {'groupIds': FieldValue.arrayUnion([resolvedGid])},
         SetOptions(merge: true),
       );
-      if (visibility == GroupVisibility.public) {
-        final shardId = _requireNonEmpty(_directoryShardId(trackTag), 'directory shard id');
-        final dirItem = DirectoryGroupItem(
-          gid: resolvedGid,
-          name: safeName,
-          description: description.trim(),
-          trackTag: trackTag.trim(),
-          memberCount: 1,
-          cap: clampedCap,
-          inviteCode: inviteCode,
-        );
+      final dirItem = DirectoryGroupItem(
+        gid: resolvedGid,
+        name: safeName,
+        description: description.trim(),
+        trackTag: normalizedTrack,
+        visibility: visibility,
+        memberCount: 1,
+        cap: clampedCap,
+        inviteCode: inviteCode,
+      );
+      final shardIds = <String>{
+        'groups_all_0',
+        if (normalizedTrack.isNotEmpty) _directoryShardId(normalizedTrack),
+      };
+      for (final shardId in shardIds) {
         batch.set(
           db.collection('directory').doc(shardId),
           {
@@ -180,8 +191,14 @@ class GroupsRepository implements IGroupsRepository {
         );
       }
       await batch.commit();
-      GroupsRemoteConfig.instance.recordWrite('groups_create', 5);
+      GroupsRemoteConfig.instance.recordWrite('groups_create', 6 + shardIds.length);
       return group;
+    } on FirebaseException catch (e) {
+      _handleFirestoreError(e);
+      if (e.code == 'already-exists' || e.code == 'permission-denied') {
+        throw StateError('A group with this name already exists.');
+      }
+      rethrow;
     } catch (e) {
       _handleFirestoreError(e);
       rethrow;
@@ -194,6 +211,7 @@ class GroupsRepository implements IGroupsRepository {
     required String uid,
     required String displayName,
     required String rawCode,
+    String userTrackTag = '',
     List<String> currentGroupIds = const [],
     PersonalStatsSummary? statsSummary,
   }) async {
@@ -222,6 +240,8 @@ class GroupsRepository implements IGroupsRepository {
         uid: uid,
         displayName: displayName,
         gid: gid,
+        userTrackTag: userTrackTag,
+        viaInviteCode: true,
         currentGroupIds: currentGroupIds,
         statsSummary: statsSummary,
       );
@@ -237,6 +257,8 @@ class GroupsRepository implements IGroupsRepository {
     required String uid,
     required String displayName,
     required String gid,
+    String userTrackTag = '',
+    bool viaInviteCode = false,
     List<String> currentGroupIds = const [],
     PersonalStatsSummary? statsSummary,
   }) async {
@@ -253,6 +275,12 @@ class GroupsRepository implements IGroupsRepository {
     }
     final group = StudyGroup.fromMap(resolvedGid, groupSnap.data()!);
     if (group.deleted) throw StateError('This group has been deleted.');
+    if (!StudyGroup.isTrackEligible(groupTrackTag: group.trackTag, userTrackTag: userTrackTag)) {
+      throw StateError('This group is locked to ${StudyGroup.trackDisplayLabel(group.trackTag)} students.');
+    }
+    if (group.visibility == GroupVisibility.invite && !viaInviteCode) {
+      throw StateError('This group is invite-only. Request to join or enter an invite code.');
+    }
     if (currentGroupIds.contains(resolvedGid)) return group;
     if (group.memberCount >= group.cap) {
       throw StateError('Group is full (${group.cap}/${group.cap}).');
@@ -399,19 +427,295 @@ class GroupsRepository implements IGroupsRepository {
   }
 
   @override
-  Future<void> softDeleteGroup({required String gid}) async {
+  Future<StudyGroup> updateGroupSettings({
+    required String gid,
+    String? description,
+    List<String>? rules,
+    GroupVisibility? visibility,
+    int? cap,
+    bool rotateInviteCode = false,
+  }) async {
     final db = _db;
-    if (db == null) return;
+    if (db == null) throw StateError('Firestore unavailable.');
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
     try {
-      await db.collection('groups').doc(gid).update({
-        'deleted': true,
+      final groupRef = db.collection('groups').doc(resolvedGid);
+      final snap = await groupRef.get();
+      GroupsRemoteConfig.instance.recordRead('groups_edit', 1);
+      if (!snap.exists || snap.data() == null) throw StateError('Group not found.');
+      final existing = StudyGroup.fromMap(resolvedGid, snap.data()!);
+      final newCode = rotateInviteCode ? _generateInviteCode() : existing.inviteCode;
+      final newDesc = description != null ? description.trim() : existing.description;
+      final newRules = rules ?? existing.rules;
+      final newVis = visibility ?? existing.visibility;
+      final newCap = (cap ?? existing.cap).clamp(2, GroupsRemoteConfig.instance.maxGroupCap);
+
+      final batch = db.batch();
+      batch.update(groupRef, {
+        'description': newDesc,
+        'rules': newRules,
+        'visibility': newVis.name,
+        'cap': newCap,
+        'inviteCode': newCode,
+        'rev': existing.rev + 1,
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      GroupsRemoteConfig.instance.recordWrite('groups_delete', 1);
+      if (rotateInviteCode) {
+        if (existing.inviteCode.isNotEmpty) {
+          batch.delete(db.collection('invites').doc(existing.inviteCode));
+        }
+        batch.set(db.collection('invites').doc(newCode), {
+          'gid': resolvedGid,
+          'ownerUid': existing.ownerUid,
+        });
+      }
+      await batch.commit();
+      GroupsRemoteConfig.instance.recordWrite('groups_edit', rotateInviteCode ? 3 : 1);
+
+      final updated = StudyGroup(
+        gid: existing.gid,
+        name: existing.name,
+        description: newDesc,
+        visibility: newVis,
+        ownerUid: existing.ownerUid,
+        admins: existing.admins,
+        memberCount: existing.memberCount,
+        cap: newCap,
+        trackTag: existing.trackTag,
+        inviteCode: newCode,
+        rules: newRules,
+        deleted: existing.deleted,
+        rev: existing.rev + 1,
+        shardCount: existing.shardCount,
+        createdAt: existing.createdAt,
+      );
+      await _upsertDirectoryEntry(
+        db,
+        DirectoryGroupItem(
+          gid: updated.gid,
+          name: updated.name,
+          description: updated.description,
+          trackTag: updated.trackTag,
+          visibility: updated.visibility,
+          memberCount: updated.memberCount,
+          cap: updated.cap,
+          inviteCode: updated.inviteCode,
+        ),
+      );
+      return updated;
     } catch (e) {
       _handleFirestoreError(e);
       rethrow;
     }
+  }
+
+  @override
+  Future<void> softDeleteGroup({required String gid}) async {
+    final db = _db;
+    if (db == null) return;
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    try {
+      final groupRef = db.collection('groups').doc(resolvedGid);
+      final snap = await groupRef.get();
+      final data = snap.data();
+      final batch = db.batch();
+      batch.update(groupRef, {
+        'deleted': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (data != null) {
+        final name = (data['name'] as String? ?? '').trim();
+        if (name.isNotEmpty) {
+          batch.delete(db.collection('group_names').doc(StudyGroup.normalizeNameKey(name)));
+        }
+        final inviteCode = (data['inviteCode'] as String? ?? '').trim();
+        if (inviteCode.isNotEmpty) {
+          batch.delete(db.collection('invites').doc(inviteCode));
+        }
+      }
+      await batch.commit();
+      if (data != null) {
+        final track = StudyGroup.normalizeTrackTag(data['trackTag'] as String?);
+        await _removeDirectoryEntry(db, resolvedGid, track);
+      }
+      GroupsRemoteConfig.instance.recordWrite('groups_delete', 3);
+    } catch (e) {
+      _handleFirestoreError(e);
+      rethrow;
+    }
+  }
+
+  Future<void> _upsertDirectoryEntry(FirebaseFirestore db, DirectoryGroupItem item) async {
+    final shardIds = <String>{
+      'groups_all_0',
+      if (item.trackTag.isNotEmpty) _directoryShardId(item.trackTag),
+    };
+    for (final shardId in shardIds) {
+      try {
+        final ref = db.collection('directory').doc(shardId);
+        final snap = await ref.get();
+        final raw = (snap.data()?['groups'] as List<dynamic>?) ?? const [];
+        final list = raw
+            .whereType<Map<String, dynamic>>()
+            .map(DirectoryGroupItem.fromMap)
+            .where((g) => g.gid != item.gid)
+            .toList()
+          ..add(item);
+        await ref.set({'groups': list.take(60).map((e) => e.toMap()).toList()});
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _removeDirectoryEntry(FirebaseFirestore db, String gid, String trackTag) async {
+    final shardIds = <String>{
+      'groups_all_0',
+      if (trackTag.isNotEmpty) _directoryShardId(trackTag),
+    };
+    for (final shardId in shardIds) {
+      try {
+        final ref = db.collection('directory').doc(shardId);
+        final snap = await ref.get();
+        final raw = (snap.data()?['groups'] as List<dynamic>?) ?? const [];
+        final list = raw
+            .whereType<Map<String, dynamic>>()
+            .map(DirectoryGroupItem.fromMap)
+            .where((g) => g.gid != gid)
+            .toList();
+        await ref.set({'groups': list.map((e) => e.toMap()).toList()});
+      } catch (_) {}
+    }
+  }
+
+  @override
+  Future<void> requestToJoin({
+    required String gid,
+    required String uid,
+    required String displayName,
+    required String userTrackTag,
+  }) async {
+    final db = _db;
+    if (db == null) throw StateError('Firestore unavailable.');
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final resolvedUid = _resolveUid(uid);
+    final groupSnap = await db.collection('groups').doc(resolvedGid).get();
+    if (!groupSnap.exists || groupSnap.data() == null) {
+      throw StateError('Group not found.');
+    }
+    final group = StudyGroup.fromMap(resolvedGid, groupSnap.data()!);
+    if (!StudyGroup.isTrackEligible(groupTrackTag: group.trackTag, userTrackTag: userTrackTag)) {
+      throw StateError('This group is locked to ${StudyGroup.trackDisplayLabel(group.trackTag)} students.');
+    }
+    final req = JoinRequest(
+      uid: resolvedUid,
+      displayName: displayName.trim().isEmpty ? 'Student' : displayName.trim(),
+      trackTag: StudyGroup.normalizeTrackTag(userTrackTag),
+    );
+    await db
+        .collection('groups')
+        .doc(resolvedGid)
+        .collection('join_requests')
+        .doc(resolvedUid)
+        .set(req.toMap());
+    GroupsRemoteConfig.instance.recordWrite('groups_join_req', 1);
+  }
+
+  @override
+  Future<void> cancelJoinRequest({required String gid, required String uid}) async {
+    final db = _db;
+    if (db == null) return;
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final resolvedUid = _resolveUid(uid);
+    await db
+        .collection('groups')
+        .doc(resolvedGid)
+        .collection('join_requests')
+        .doc(resolvedUid)
+        .delete();
+  }
+
+  @override
+  Future<List<JoinRequest>> getJoinRequests(String gid) async {
+    final db = _db;
+    if (db == null) return const [];
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final snap = await db.collection('groups').doc(resolvedGid).collection('join_requests').get();
+    GroupsRemoteConfig.instance.recordRead('groups_join_req_list', 1);
+    return snap.docs.map((d) => JoinRequest.fromMap(d.id, d.data())).toList();
+  }
+
+  @override
+  Future<bool> hasPendingJoinRequest({required String gid, required String uid}) async {
+    final db = _db;
+    if (db == null) return false;
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final resolvedUid = _resolveUid(uid);
+    final snap = await db
+        .collection('groups')
+        .doc(resolvedGid)
+        .collection('join_requests')
+        .doc(resolvedUid)
+        .get();
+    return snap.exists;
+  }
+
+  @override
+  Future<void> acceptJoinRequest({
+    required String gid,
+    required String targetUid,
+    required String displayName,
+    int shardCount = 1,
+    int cap = 30,
+  }) async {
+    final db = _db;
+    if (db == null) throw StateError('Firestore unavailable.');
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final resolvedTarget = _requireNonEmpty(targetUid, 'target user id');
+    final now = DateTime.now();
+    final dk = StudyClock.dayKey(now);
+    final wk = StudyClock.weekKey(now);
+    final mk = StudyClock.monthKey(now);
+    final safeDisplay = displayName.trim().isEmpty ? 'Student' : displayName.trim();
+
+    final groupRef = db.collection('groups').doc(resolvedGid);
+    final member = GroupMember(uid: resolvedTarget, role: GroupRole.member);
+    final entry = {
+      'n': safeDisplay.length > 40 ? safeDisplay.substring(0, 40) : safeDisplay,
+      'presence': {'run': false, 'sub': '', 'sa': null, 'exp': null},
+      'totals': {'d': 0, 'dk': dk, 'w': 0, 'wk': wk, 'm': 0, 'mk': mk},
+      'streak': {'s': 0, 'ls': ''},
+      'lu': FieldValue.serverTimestamp(),
+    };
+
+    final batch = db.batch();
+    batch.set(groupRef.collection('members').doc(resolvedTarget), member.toMap(isCreate: true));
+    batch.update(groupRef, {'memberCount': FieldValue.increment(1)});
+    batch.set(
+      _liveShardRef(db, resolvedGid, resolvedTarget, shardCount),
+      {resolvedTarget: entry},
+      SetOptions(merge: true),
+    );
+    batch.delete(groupRef.collection('join_requests').doc(resolvedTarget));
+    batch.set(
+      db.collection('users').doc(resolvedTarget),
+      {'groupIds': FieldValue.arrayUnion([resolvedGid])},
+      SetOptions(merge: true),
+    );
+    await batch.commit();
+    GroupsRemoteConfig.instance.recordWrite('groups_accept_req', 5);
+  }
+
+  @override
+  Future<void> rejectJoinRequest({required String gid, required String targetUid}) async {
+    final db = _db;
+    if (db == null) return;
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final resolvedTarget = _requireNonEmpty(targetUid, 'target user id');
+    await db
+        .collection('groups')
+        .doc(resolvedGid)
+        .collection('join_requests')
+        .doc(resolvedTarget)
+        .delete();
   }
 
   /// Updates the caller's per-group privacy flags.

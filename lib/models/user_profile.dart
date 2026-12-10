@@ -139,6 +139,11 @@ class UserProfile {
   String get collegeName => college;
   bool get isAdmissionCandidate => !isUniversityStudent && primaryTarget != 'HSC Candidate / Board Exam';
 
+  /// Normalized academic stream tag used for Study Groups stream locking.
+  String get streamTrackTag => isUniversityStudent
+      ? 'university'
+      : (isAdmissionCandidate ? 'admission' : 'college');
+
   String get profileSubtitle {
     if (isUniversityStudent) {
       final parts = <String>[];

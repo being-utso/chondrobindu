@@ -19,6 +19,7 @@ abstract class IGroupsRepository {
     required String uid,
     required String displayName,
     required String rawCode,
+    String userTrackTag = '',
     List<String> currentGroupIds = const [],
     PersonalStatsSummary? statsSummary,
   });
@@ -27,6 +28,8 @@ abstract class IGroupsRepository {
     required String uid,
     required String displayName,
     required String gid,
+    String userTrackTag = '',
+    bool viaInviteCode = false,
     List<String> currentGroupIds = const [],
     PersonalStatsSummary? statsSummary,
   });
@@ -49,6 +52,15 @@ abstract class IGroupsRepository {
     required GroupRole role,
   });
 
+  Future<StudyGroup> updateGroupSettings({
+    required String gid,
+    String? description,
+    List<String>? rules,
+    GroupVisibility? visibility,
+    int? cap,
+    bool rotateInviteCode = false,
+  });
+
   Future<void> softDeleteGroup({
     required String gid,
   });
@@ -59,6 +71,38 @@ abstract class IGroupsRepository {
     required bool shareLive,
     required bool shareSubject,
     required bool shareStreak,
+  });
+
+  Future<void> requestToJoin({
+    required String gid,
+    required String uid,
+    required String displayName,
+    required String userTrackTag,
+  });
+
+  Future<void> cancelJoinRequest({
+    required String gid,
+    required String uid,
+  });
+
+  Future<List<JoinRequest>> getJoinRequests(String gid);
+
+  Future<bool> hasPendingJoinRequest({
+    required String gid,
+    required String uid,
+  });
+
+  Future<void> acceptJoinRequest({
+    required String gid,
+    required String targetUid,
+    required String displayName,
+    int shardCount = 1,
+    int cap = 30,
+  });
+
+  Future<void> rejectJoinRequest({
+    required String gid,
+    required String targetUid,
   });
 
   Future<List<StudyGroup>> getMyGroups(List<String> groupIds);

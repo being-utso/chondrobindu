@@ -275,6 +275,7 @@ class _JoinGroupByCodeDialogState extends ConsumerState<JoinGroupByCodeDialog> {
             uid: resolvedUid,
             displayName: profile.displayName,
             rawCode: code,
+            userTrackTag: profile.streamTrackTag,
             currentGroupIds: profile.groupIds,
             statsSummary: stats,
           );
@@ -403,6 +404,7 @@ class _DiscoverPublicGroupsDialogState
             uid: resolvedUid,
             displayName: profile.displayName,
             gid: item.gid,
+            userTrackTag: profile.streamTrackTag,
             currentGroupIds: profile.groupIds,
             statsSummary: stats,
           );

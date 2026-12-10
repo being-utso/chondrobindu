@@ -488,5 +488,61 @@ void main() {
       expect(find.text('Showing saved data (offline)'), findsOneWidget);
       expect(find.text('Groups temporarily limited'), findsOneWidget);
     });
+
+    testWidgets('Desktop Workspace: DISCOVER opens search/filters, Settings deduplicates, Admin Tools opens Admin tab',
+        (tester) async {
+      GroupsRemoteConfig.instance.groupsEnabled = true;
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const profile = UserProfile(
+        uid: 'u_rafi',
+        displayName: 'Rafi A.',
+        isLoaded: true,
+        isUniversityStudent: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const GroupsWorkspaceScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump();
+
+      // 1. Settings deduplication: INVITE CODE and GROUP RULES appear only once (right sidebar)
+      await tester.tap(find.text('Settings'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('PRIVACY IN THIS GROUP'), findsOneWidget);
+      expect(find.text('INVITE CODE'), findsOneWidget);
+      expect(find.text('GROUP RULES'), findsOneWidget);
+
+      // 2. Admin Tools opens real Admin tab with Pending Join Requests + Edit Group + Member Moderation
+      await tester.tap(find.text('Admin Tools'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('PENDING JOIN REQUESTS'), findsOneWidget);
+      expect(find.text('EDIT GROUP'), findsOneWidget);
+      expect(find.text('MEMBER MODERATION'), findsOneWidget);
+      expect(find.text('Zayed R.'), findsOneWidget);
+
+      // 3. DISCOVER opens Discover & Search view (not empty placeholder)
+      await tester.tap(find.text('DISCOVER'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('DISCOVER STUDY GROUPS'), findsOneWidget);
+      expect(find.text('Study with others'), findsNothing);
+      expect(find.text('INVITE ONLY'), findsWidgets);
+      expect(find.text('Locked'), findsWidgets);
+      expect(find.text('Request to Join'), findsOneWidget);
+    });
   });
 }

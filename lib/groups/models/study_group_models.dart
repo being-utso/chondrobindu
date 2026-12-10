@@ -39,10 +39,17 @@ class StudyGroup {
   final int cap;
   final String trackTag; // '', 'university', 'college', 'admission'
   final String inviteCode;
+  final List<String> rules;
   final bool deleted;
   final int rev;
   final int shardCount;
   final DateTime? createdAt;
+
+  static const List<String> defaultRules = [
+    'Log genuine focused study sessions only.',
+    'Tag your active course or subject before starting.',
+    'Quiet accountability space — display names only, zero chat.',
+  ];
 
   const StudyGroup({
     required this.gid,
@@ -55,11 +62,57 @@ class StudyGroup {
     this.cap = 30,
     this.trackTag = '',
     required this.inviteCode,
+    this.rules = const [],
     this.deleted = false,
     this.rev = 1,
     this.shardCount = 1,
     this.createdAt,
   });
+
+  List<String> get effectiveRules => rules.isNotEmpty ? rules : defaultRules;
+
+  /// URL-safe, case-insensitive normalized key for `group_names/{nameKey}`.
+  static String normalizeNameKey(String name) {
+    final trimmed = name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    var slug = trimmed
+        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
+        .replaceAll(RegExp(r'-+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    if (slug.isEmpty) {
+      slug = 'g_${trimmed.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff)}';
+    }
+    return slug.length > 80 ? slug.substring(0, 80) : slug;
+  }
+
+  static String normalizeTrackTag(String? raw) {
+    final v = (raw ?? '').trim().toLowerCase();
+    if (v == 'university') return 'university';
+    if (v == 'college' || v == 'hsc') return 'college';
+    if (v == 'admission') return 'admission';
+    return '';
+  }
+
+  static String trackDisplayLabel(String? raw) {
+    switch (normalizeTrackTag(raw)) {
+      case 'university':
+        return 'University';
+      case 'college':
+        return 'College / HSC';
+      case 'admission':
+        return 'Admission';
+      default:
+        return 'All Tracks';
+    }
+  }
+
+  static bool isTrackEligible({
+    required String groupTrackTag,
+    required String userTrackTag,
+  }) {
+    final g = normalizeTrackTag(groupTrackTag);
+    if (g.isEmpty) return true;
+    return g == normalizeTrackTag(userTrackTag);
+  }
 
   bool isAdmin(String uid) => uid == ownerUid || admins.contains(uid);
 
@@ -67,6 +120,10 @@ class StudyGroup {
     final rawAdmins = map['admins'];
     final admins = rawAdmins is List
         ? rawAdmins.whereType<String>().toList()
+        : const <String>[];
+    final rawRules = map['rules'];
+    final rules = rawRules is List
+        ? rawRules.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toList()
         : const <String>[];
     final created = map['createdAt'];
     return StudyGroup(
@@ -78,8 +135,9 @@ class StudyGroup {
       admins: admins,
       memberCount: (map['memberCount'] as num?)?.toInt() ?? 0,
       cap: ((map['cap'] as num?)?.toInt() ?? 30).clamp(2, 50),
-      trackTag: (map['trackTag'] as String? ?? '').trim(),
+      trackTag: normalizeTrackTag(map['trackTag'] as String?),
       inviteCode: (map['inviteCode'] as String? ?? '').trim().toUpperCase(),
+      rules: rules,
       deleted: map['deleted'] as bool? ?? false,
       rev: (map['rev'] as num?)?.toInt() ?? 1,
       shardCount: ((map['shardCount'] as num?)?.toInt() ?? 1).clamp(1, 8),
@@ -98,6 +156,7 @@ class StudyGroup {
       'cap': cap.clamp(2, 50),
       'trackTag': trackTag,
       'inviteCode': inviteCode,
+      if (rules.isNotEmpty) 'rules': rules,
       'deleted': deleted,
       'rev': rev,
       'shardCount': shardCount,
@@ -373,6 +432,7 @@ class DirectoryGroupItem {
   final String name;
   final String description;
   final String trackTag;
+  final GroupVisibility visibility;
   final int memberCount;
   final int cap;
   final String inviteCode;
@@ -382,6 +442,7 @@ class DirectoryGroupItem {
     required this.name,
     this.description = '',
     this.trackTag = '',
+    this.visibility = GroupVisibility.public,
     this.memberCount = 1,
     this.cap = 30,
     required this.inviteCode,
@@ -392,7 +453,8 @@ class DirectoryGroupItem {
       gid: map['gid'] as String? ?? '',
       name: map['name'] as String? ?? '',
       description: map['description'] as String? ?? '',
-      trackTag: map['trackTag'] as String? ?? '',
+      trackTag: StudyGroup.normalizeTrackTag(map['trackTag'] as String?),
+      visibility: GroupVisibility.fromString(map['visibility'] as String?),
       memberCount: (map['memberCount'] as num?)?.toInt() ?? 0,
       cap: (map['cap'] as num?)?.toInt() ?? 30,
       inviteCode: map['inviteCode'] as String? ?? '',
@@ -404,9 +466,45 @@ class DirectoryGroupItem {
         'name': name,
         'description': description,
         'trackTag': trackTag,
+        'visibility': visibility.name,
         'memberCount': memberCount,
         'cap': cap,
         'inviteCode': inviteCode,
+      };
+}
+
+/// Pending join request at `groups/{gid}/join_requests/{uid}`.
+class JoinRequest {
+  final String uid;
+  final String displayName;
+  final String trackTag;
+  final DateTime? requestedAt;
+  final String status;
+
+  const JoinRequest({
+    required this.uid,
+    required this.displayName,
+    this.trackTag = '',
+    this.requestedAt,
+    this.status = 'pending',
+  });
+
+  factory JoinRequest.fromMap(String uid, Map<String, dynamic> map) {
+    return JoinRequest(
+      uid: uid,
+      displayName: (map['displayName'] as String? ?? 'Student').trim(),
+      trackTag: StudyGroup.normalizeTrackTag(map['trackTag'] as String?),
+      requestedAt: _parseTimestamp(map['requestedAt']),
+      status: map['status'] as String? ?? 'pending',
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'uid': uid,
+        'displayName': displayName,
+        'trackTag': trackTag,
+        'requestedAt': FieldValue.serverTimestamp(),
+        'status': status,
       };
 }
 

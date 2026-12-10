@@ -29,6 +29,7 @@ class MockGroupsRepository implements IGroupsRepository {
   final Map<String, StudyGroup> _groups = {};
   final Map<String, List<GroupMember>> _members = {};
   final Map<String, List<LiveMemberState>> _live = {};
+  final Map<String, List<JoinRequest>> _joinRequests = {};
   final List<DirectoryGroupItem> _directory = [];
   final Map<String, StreamController<List<LiveMemberState>>> _controllers = {};
   Timer? _simTimer;
@@ -212,7 +213,8 @@ class MockGroupsRepository implements IGroupsRepository {
       const DirectoryGroupItem(
         gid: 'g_buet_adm',
         name: "BUET Admission '26",
-        trackTag: 'hsc',
+        trackTag: 'admission',
+        visibility: GroupVisibility.public,
         memberCount: 24,
         cap: 50,
         inviteCode: 'BUET26',
@@ -222,6 +224,7 @@ class MockGroupsRepository implements IGroupsRepository {
         gid: 'g_cse109',
         name: 'CSE 109 Problem Solvers',
         trackTag: 'university',
+        visibility: GroupVisibility.invite,
         memberCount: 15,
         cap: 30,
         inviteCode: 'CSE109',
@@ -230,13 +233,23 @@ class MockGroupsRepository implements IGroupsRepository {
       const DirectoryGroupItem(
         gid: 'g_dhaka_med',
         name: 'Dhaka Med Aspirants',
-        trackTag: 'hsc',
+        trackTag: 'admission',
+        visibility: GroupVisibility.public,
         memberCount: 31,
         cap: 50,
         inviteCode: 'DMED26',
         description: 'Biology & general knowledge daily revision cohort.',
       ),
     ]);
+
+    _joinRequests['g_eee24'] = [
+      JoinRequest(
+        uid: 'u_req_1',
+        displayName: 'Zayed R.',
+        trackTag: 'university',
+        requestedAt: now.subtract(const Duration(minutes: 18)),
+      ),
+    ];
   }
 
   void _ensureSimTimer() {
@@ -304,6 +317,10 @@ class MockGroupsRepository implements IGroupsRepository {
     String trackTag = '',
     List<String> currentGroupIds = const [],
   }) async {
+    final nameKey = StudyGroup.normalizeNameKey(name);
+    if (_groups.values.any((g) => !g.deleted && StudyGroup.normalizeNameKey(g.name) == nameKey)) {
+      throw StateError('A group with this name already exists.');
+    }
     final gid = 'g_mock_${DateTime.now().millisecondsSinceEpoch}';
     final group = StudyGroup(
       gid: gid,
@@ -313,10 +330,20 @@ class MockGroupsRepository implements IGroupsRepository {
       ownerUid: uid,
       memberCount: 1,
       cap: cap.clamp(2, 50),
-      trackTag: trackTag,
+      trackTag: StudyGroup.normalizeTrackTag(trackTag),
       inviteCode: 'NEW${gid.substring(gid.length - 4)}',
     );
     _groups[gid] = group;
+    _directory.add(DirectoryGroupItem(
+      gid: group.gid,
+      name: group.name,
+      description: group.description,
+      trackTag: group.trackTag,
+      visibility: group.visibility,
+      memberCount: 1,
+      cap: group.cap,
+      inviteCode: group.inviteCode,
+    ));
     _members[gid] = [GroupMember(uid: uid, role: GroupRole.owner, joinedAt: DateTime.now())];
     final now = DateTime.now();
     _live[gid] = [
@@ -341,6 +368,7 @@ class MockGroupsRepository implements IGroupsRepository {
     required String uid,
     required String displayName,
     required String rawCode,
+    String userTrackTag = '',
     List<String> currentGroupIds = const [],
     PersonalStatsSummary? statsSummary,
   }) async {
@@ -349,7 +377,15 @@ class MockGroupsRepository implements IGroupsRepository {
       (g) => g.inviteCode.toUpperCase() == norm,
       orElse: () => _groups['g_eee24']!,
     );
-    return joinByGroupId(uid: uid, displayName: displayName, gid: found.gid);
+    return joinByGroupId(
+      uid: uid,
+      displayName: displayName,
+      gid: found.gid,
+      userTrackTag: userTrackTag,
+      viaInviteCode: true,
+      currentGroupIds: currentGroupIds,
+      statsSummary: statsSummary,
+    );
   }
 
   @override
@@ -357,11 +393,19 @@ class MockGroupsRepository implements IGroupsRepository {
     required String uid,
     required String displayName,
     required String gid,
+    String userTrackTag = '',
+    bool viaInviteCode = false,
     List<String> currentGroupIds = const [],
     PersonalStatsSummary? statsSummary,
   }) async {
     final existing = _groups[gid];
     if (existing != null) {
+      if (!StudyGroup.isTrackEligible(groupTrackTag: existing.trackTag, userTrackTag: userTrackTag)) {
+        throw StateError('This group is locked to ${StudyGroup.trackDisplayLabel(existing.trackTag)} students.');
+      }
+      if (existing.visibility == GroupVisibility.invite && !viaInviteCode) {
+        throw StateError('This group is invite-only. Request to join or enter an invite code.');
+      }
       _members.putIfAbsent(gid, () => []).add(
             GroupMember(uid: uid, role: GroupRole.member, joinedAt: DateTime.now()),
           );
@@ -371,16 +415,22 @@ class MockGroupsRepository implements IGroupsRepository {
       (d) => d.gid == gid,
       orElse: () => _directory.first,
     );
+    if (!StudyGroup.isTrackEligible(groupTrackTag: dirItem.trackTag, userTrackTag: userTrackTag)) {
+      throw StateError('This group is locked to ${StudyGroup.trackDisplayLabel(dirItem.trackTag)} students.');
+    }
+    if (dirItem.visibility == GroupVisibility.invite && !viaInviteCode) {
+      throw StateError('This group is invite-only. Request to join or enter an invite code.');
+    }
     final created = StudyGroup(
       gid: dirItem.gid,
       name: dirItem.name,
       description: dirItem.description,
-      visibility: GroupVisibility.public,
+      visibility: dirItem.visibility,
       ownerUid: 'u_rafi',
       memberCount: dirItem.memberCount + 1,
       cap: dirItem.cap,
       trackTag: dirItem.trackTag,
-      inviteCode: 'PUB101',
+      inviteCode: dirItem.inviteCode,
     );
     _groups[created.gid] = created;
     _live[created.gid] = _live['g_eee24'] ?? const [];
@@ -422,8 +472,106 @@ class MockGroupsRepository implements IGroupsRepository {
   }
 
   @override
+  Future<StudyGroup> updateGroupSettings({
+    required String gid,
+    String? description,
+    List<String>? rules,
+    GroupVisibility? visibility,
+    int? cap,
+    bool rotateInviteCode = false,
+  }) async {
+    final old = _groups[gid]!;
+    final updated = StudyGroup(
+      gid: old.gid,
+      name: old.name,
+      description: description ?? old.description,
+      visibility: visibility ?? old.visibility,
+      ownerUid: old.ownerUid,
+      admins: old.admins,
+      memberCount: old.memberCount,
+      cap: (cap ?? old.cap).clamp(2, 50),
+      trackTag: old.trackTag,
+      inviteCode: rotateInviteCode ? 'ROT${DateTime.now().millisecond.toString().padLeft(3, '0')}' : old.inviteCode,
+      rules: rules ?? old.rules,
+      deleted: old.deleted,
+      rev: old.rev + 1,
+      shardCount: old.shardCount,
+      createdAt: old.createdAt,
+    );
+    _groups[gid] = updated;
+    return updated;
+  }
+
+  @override
   Future<void> softDeleteGroup({required String gid}) async {
     _groups.remove(gid);
+    _directory.removeWhere((d) => d.gid == gid);
+  }
+
+  @override
+  Future<void> requestToJoin({
+    required String gid,
+    required String uid,
+    required String displayName,
+    required String userTrackTag,
+  }) async {
+    final list = _joinRequests.putIfAbsent(gid, () => []);
+    list.removeWhere((r) => r.uid == uid);
+    list.add(JoinRequest(
+      uid: uid,
+      displayName: displayName,
+      trackTag: userTrackTag,
+      requestedAt: DateTime.now(),
+    ));
+  }
+
+  @override
+  Future<void> cancelJoinRequest({required String gid, required String uid}) async {
+    _joinRequests[gid]?.removeWhere((r) => r.uid == uid);
+  }
+
+  @override
+  Future<List<JoinRequest>> getJoinRequests(String gid) async {
+    return List<JoinRequest>.from(_joinRequests[gid] ?? const []);
+  }
+
+  @override
+  Future<bool> hasPendingJoinRequest({required String gid, required String uid}) async {
+    return (_joinRequests[gid] ?? const []).any((r) => r.uid == uid);
+  }
+
+  @override
+  Future<void> acceptJoinRequest({
+    required String gid,
+    required String targetUid,
+    required String displayName,
+    int shardCount = 1,
+    int cap = 30,
+  }) async {
+    _joinRequests[gid]?.removeWhere((r) => r.uid == targetUid);
+    _members.putIfAbsent(gid, () => []).add(
+          GroupMember(uid: targetUid, role: GroupRole.member, joinedAt: DateTime.now()),
+        );
+    final now = DateTime.now();
+    _live.putIfAbsent(gid, () => []).add(
+          LiveMemberState(
+            uid: targetUid,
+            n: displayName,
+            totals: LiveTotals(
+              d: 0,
+              dk: StudyClock.dayKey(now),
+              w: 0,
+              wk: StudyClock.weekKey(now),
+              m: 0,
+              mk: StudyClock.monthKey(now),
+            ),
+          ),
+        );
+  }
+
+  @override
+  Future<void> rejectJoinRequest({required String gid, required String targetUid}) async {
+    _joinRequests[gid]?.removeWhere((r) => r.uid == targetUid);
   }
 
   @override

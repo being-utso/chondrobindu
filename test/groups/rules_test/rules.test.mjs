@@ -202,3 +202,117 @@ test('member cap enforced on join; admin can kick member', async () => {
   await assertSucceeds(deleteDoc(doc(ownerDb, 'groups', 'g1', 'members', 'user2')));
   await assertSucceeds(updateDoc(doc(ownerDb, 'groups', 'g1'), { memberCount: 1 }));
 });
+
+test('duplicate group name lock rejects second create with same normalized nameKey', async () => {
+  const user1Db = testEnv.authenticatedContext('user1').firestore();
+  const user2Db = testEnv.authenticatedContext('user2').firestore();
+
+  await assertSucceeds(
+    setDoc(doc(user1Db, 'group_names', 'eee-24-batch'), {
+      gid: 'g_a',
+      ownerUid: 'user1',
+      name: 'EEE 24 Batch',
+    }),
+  );
+
+  // Second user trying to claim the same nameKey (update: false) -> denied!
+  await assertFails(
+    setDoc(doc(user2Db, 'group_names', 'eee-24-batch'), {
+      gid: 'g_b',
+      ownerUid: 'user2',
+      name: 'eee 24 batch',
+    }),
+  );
+});
+
+test('join request on invite-only group: requester creates, admin accepts, non-admin blocked', async () => {
+  await seedGroupWithMember({ gid: 'g_req', ownerUid: 'owner1', memberUid: 'user2', cap: 10, memberCount: 2 });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'users', 'user3'), { institutionType: 'university', groupIds: [] });
+  });
+
+  const user3Db = testEnv.authenticatedContext('user3').firestore();
+  const user2Db = testEnv.authenticatedContext('user2').firestore(); // normal member, NOT admin
+  const ownerDb = testEnv.authenticatedContext('owner1').firestore();
+
+  // user3 requests to join
+  await assertSucceeds(
+    setDoc(doc(user3Db, 'groups', 'g_req', 'join_requests', 'user3'), {
+      uid: 'user3',
+      displayName: 'Zayed R.',
+      trackTag: 'university',
+      status: 'pending',
+    }),
+  );
+
+  // Non-admin user2 cannot accept user3 into members or update user3's groupIds
+  await assertFails(
+    setDoc(doc(user2Db, 'groups', 'g_req', 'members', 'user3'), {
+      role: 'member',
+      shareLive: true,
+      shareSubject: false,
+      shareStreak: true,
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(user2Db, 'users', 'user3'), { groupIds: ['g_req'] }),
+  );
+
+  // Owner accepts user3
+  await assertSucceeds(
+    setDoc(doc(ownerDb, 'groups', 'g_req', 'members', 'user3'), {
+      role: 'member',
+      shareLive: true,
+      shareSubject: false,
+      shareStreak: true,
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(ownerDb, 'users', 'user3'), { groupIds: ['g_req'] }),
+  );
+  await assertSucceeds(
+    deleteDoc(doc(ownerDb, 'groups', 'g_req', 'join_requests', 'user3')),
+  );
+});
+
+test('strict stream lock blocks wrong-stream user from joining or requesting even with valid invite', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'groups', 'g_uni'), {
+      ownerUid: 'owner1',
+      name: 'BUET Only',
+      visibility: 'invite',
+      trackTag: 'university',
+      cap: 10,
+      memberCount: 1,
+      deleted: false,
+      rev: 1,
+    });
+    await setDoc(doc(adminDb, 'users', 'hsc_user'), {
+      institutionType: 'college',
+      primaryTarget: 'HSC Candidate / Board Exam',
+      groupIds: [],
+    });
+  });
+
+  const hscDb = testEnv.authenticatedContext('hsc_user').firestore();
+  // Blocked from creating member doc directly
+  await assertFails(
+    setDoc(doc(hscDb, 'groups', 'g_uni', 'members', 'hsc_user'), {
+      role: 'member',
+      shareLive: true,
+      shareSubject: false,
+      shareStreak: true,
+    }),
+  );
+  // Blocked from requesting to join
+  await assertFails(
+    setDoc(doc(hscDb, 'groups', 'g_uni', 'join_requests', 'hsc_user'), {
+      uid: 'hsc_user',
+      displayName: 'HSC Student',
+      trackTag: 'college',
+      status: 'pending',
+    }),
+  );
+});

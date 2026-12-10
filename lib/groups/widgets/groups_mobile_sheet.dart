@@ -11,6 +11,7 @@ import '../providers/groups_providers.dart';
 import '../repositories/mock_groups_repository.dart';
 import '../utils/study_clock.dart';
 import 'create_join_group_dialogs.dart';
+import 'groups_admin_tab.dart';
 import 'groups_banners.dart';
 import 'groups_empty_discover_view.dart';
 import 'groups_leaderboard_tab.dart';
@@ -45,9 +46,11 @@ class GroupsMobileSheet extends ConsumerStatefulWidget {
 }
 
 class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
-  int _tabIndex = 0; // 0: Live, 1: Leaderboard, 2: Members, 3: Settings
+  int _tabIndex = 0; // 0: Live, 1: Leaderboard, 2: Members, 3: Settings, 4: Admin
   List<GroupMember> _membersMeta = const [];
+  List<JoinRequest> _joinRequests = const [];
   List<DirectoryGroupItem> _directory = const [];
+  final Set<String> _requestedGroupIds = {};
   String? _loadedGid;
 
   @override
@@ -60,10 +63,8 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
   }
 
   Future<void> _loadDirectory() async {
-    final profile = ref.read(userProfileProvider);
-    final trackTag = profile.isUniversityStudent ? 'university' : 'hsc';
     try {
-      final list = await ref.read(groupsRepositoryProvider).browsePublicDirectory(trackTag: trackTag);
+      final list = await ref.read(groupsRepositoryProvider).browsePublicDirectory();
       if (mounted) setState(() => _directory = list);
     } catch (_) {}
   }
@@ -79,12 +80,21 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
     }
   }
 
-  Future<void> _loadMembersMeta(String gid) async {
+  Future<void> _loadMembersMeta(String gid, {bool isAdmin = false}) async {
     if (_loadedGid == gid) return;
     _loadedGid = gid;
     try {
       final list = await ref.read(groupsRepositoryProvider).getGroupMembers(gid);
-      if (mounted) setState(() => _membersMeta = list);
+      List<JoinRequest> reqs = const [];
+      if (isAdmin) {
+        reqs = await ref.read(groupsRepositoryProvider).getJoinRequests(gid);
+      }
+      if (mounted) {
+        setState(() {
+          _membersMeta = list;
+          _joinRequests = reqs;
+        });
+      }
     } catch (_) {}
   }
 
@@ -111,8 +121,11 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
       });
     }
 
-    if (activeGid != null) {
-      _loadMembersMeta(activeGid);
+    final activeGroup = groups.isNotEmpty
+        ? groups.firstWhere((g) => g.gid == activeGid, orElse: () => groups.first)
+        : null;
+    if (activeGroup != null) {
+      _loadMembersMeta(activeGroup.gid, isAdmin: activeGroup.isAdmin(profile.uid));
     }
 
     final liveAsync = activeGid != null
@@ -207,6 +220,9 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
                       if (groups.isEmpty)
                         GroupsEmptyDiscoverView(
                           directory: _directory,
+                          userTrackTag: profile.streamTrackTag,
+                          joinedGroupIds: groups.map((g) => g.gid).toSet(),
+                          requestedGroupIds: _requestedGroupIds,
                           onCreateGroup: () => showDialog<void>(
                             context: context,
                             builder: (_) => const CreateGroupDialog(),
@@ -220,11 +236,28 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
                                   uid: profile.uid,
                                   displayName: profile.displayName,
                                   gid: item.gid,
+                                  userTrackTag: profile.streamTrackTag,
                                   currentGroupIds: profile.groupIds,
                                 );
                             ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
                             ref.read(activeGroupIdProvider.notifier).state = joined.gid;
                             ref.invalidate(myGroupsProvider);
+                          },
+                          onRequestToJoin: (item) async {
+                            await ref.read(groupsRepositoryProvider).requestToJoin(
+                                  gid: item.gid,
+                                  uid: profile.uid,
+                                  displayName: profile.displayName,
+                                  userTrackTag: profile.streamTrackTag,
+                                );
+                            if (mounted) setState(() => _requestedGroupIds.add(item.gid));
+                          },
+                          onCancelRequest: (item) async {
+                            await ref.read(groupsRepositoryProvider).cancelJoinRequest(
+                                  gid: item.gid,
+                                  uid: profile.uid,
+                                );
+                            if (mounted) setState(() => _requestedGroupIds.remove(item.gid));
                           },
                         )
                       else ...[
@@ -287,7 +320,10 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
                         const SizedBox(height: 14),
 
                         // Scrollable Tab Row with fade edge (never overflows at 390px)
-                        _buildScrollableTabs(colors),
+                        _buildScrollableTabs(
+                          colors,
+                          isAdmin: activeGroup?.isAdmin(profile.uid) ?? false,
+                        ),
                         const SizedBox(height: 14),
 
                         // Active Tab Body
@@ -399,8 +435,8 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
     );
   }
 
-  Widget _buildScrollableTabs(ChondrobinduThemeColors colors) {
-    const labels = ['Live', 'Leaderboard', 'Members', 'Settings'];
+  Widget _buildScrollableTabs(ChondrobinduThemeColors colors, {bool isAdmin = false}) {
+    final labels = ['Live', 'Leaderboard', 'Members', 'Settings', if (isAdmin) 'Admin'];
     return ShaderMask(
       shaderCallback: (bounds) => const LinearGradient(
         begin: Alignment.centerLeft,
@@ -499,7 +535,6 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
           },
         );
       case 3:
-      default:
         return GroupsSettingsTab(
           group: group,
           myMembership: metaByUid[currentUid],
@@ -515,7 +550,7 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
                   shareStreak: shareStreak ?? current?.shareStreak ?? true,
                 );
             _loadedGid = null;
-            _loadMembersMeta(group.gid);
+            _loadMembersMeta(group.gid, isAdmin: group.isAdmin(currentUid));
           },
           onLeaveGroup: () async {
             await ref.read(groupsRepositoryProvider).leaveGroup(gid: group.gid, uid: currentUid);
@@ -529,6 +564,57 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
             ref.invalidate(myGroupsProvider);
             if (mounted) Navigator.of(context).pop();
           },
+        );
+      case 4:
+      default:
+        return GroupsAdminTab(
+          group: group,
+          joinRequests: _joinRequests,
+          liveMembers: liveMembers,
+          membershipList: _membersMeta,
+          currentUid: currentUid,
+          onAcceptRequest: (req) async {
+            await ref.read(groupsRepositoryProvider).acceptJoinRequest(
+                  gid: group.gid,
+                  targetUid: req.uid,
+                  displayName: req.displayName,
+                  shardCount: group.shardCount,
+                  cap: group.cap,
+                );
+            _loadedGid = null;
+            await _loadMembersMeta(group.gid, isAdmin: true);
+            ref.invalidate(myGroupsProvider);
+          },
+          onRejectRequest: (req) async {
+            await ref.read(groupsRepositoryProvider).rejectJoinRequest(
+                  gid: group.gid,
+                  targetUid: req.uid,
+                );
+            _loadedGid = null;
+            await _loadMembersMeta(group.gid, isAdmin: true);
+          },
+          onSaveGroupSettings: ({
+            required description,
+            required rules,
+            required visibility,
+            required cap,
+            bool rotateInviteCode = false,
+          }) async {
+            await ref.read(groupsRepositoryProvider).updateGroupSettings(
+                  gid: group.gid,
+                  description: description,
+                  rules: rules,
+                  visibility: visibility,
+                  cap: cap,
+                  rotateInviteCode: rotateInviteCode,
+                );
+            ref.invalidate(myGroupsProvider);
+          },
+          onToggleAdmin: (uid, role) => ref
+              .read(groupsRepositoryProvider)
+              .updateMemberRole(gid: group.gid, targetUid: uid, role: role),
+          onRemoveMember: (uid) =>
+              ref.read(groupsRepositoryProvider).kickMember(gid: group.gid, targetUid: uid),
         );
     }
   }

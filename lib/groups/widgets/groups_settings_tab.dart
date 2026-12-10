@@ -7,11 +7,14 @@ import '../../utils/safe_haptics.dart';
 import '../models/study_group_models.dart';
 
 /// Group Settings & Privacy tab matching Stitch `Groups - Settings & Privacy`.
+/// On desktop (`showInviteAndRules: false`), avoids duplicating `Invite Code` and
+/// `Group Rules` that already appear in the right sidebar.
 class GroupsSettingsTab extends StatelessWidget {
   final StudyGroup group;
   final GroupMember? myMembership;
   final String currentUid;
   final String courseWord;
+  final bool showInviteAndRules;
   final void Function({bool? shareLive, bool? shareSubject, bool? shareStreak}) onUpdatePrivacy;
   final VoidCallback onLeaveGroup;
   final VoidCallback? onDeleteGroup;
@@ -22,6 +25,7 @@ class GroupsSettingsTab extends StatelessWidget {
     required this.myMembership,
     required this.currentUid,
     required this.courseWord,
+    this.showInviteAndRules = true,
     required this.onUpdatePrivacy,
     required this.onLeaveGroup,
     this.onDeleteGroup,
@@ -34,6 +38,7 @@ class GroupsSettingsTab extends StatelessWidget {
     final shareSubject = myMembership?.shareSubject ?? true;
     final shareStreak = myMembership?.shareStreak ?? true;
     final isOwner = group.ownerUid == currentUid;
+    final rules = group.effectiveRules;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -122,89 +127,93 @@ class GroupsSettingsTab extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 14),
 
-        // INVITE CODE
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.surfaceBorder),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'INVITE CODE',
-                      style: GoogleFonts.jetBrainsMono(
-                        color: colors.textMuted,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
+        if (showInviteAndRules) ...[
+          const SizedBox(height: 14),
+          // INVITE CODE
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.surfaceBorder),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'INVITE CODE',
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.textMuted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      group.inviteCode,
-                      style: GoogleFonts.jetBrainsMono(
-                        color: colors.primary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.5,
+                      const SizedBox(height: 4),
+                      Text(
+                        group.inviteCode,
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.primary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.5,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  SafeHaptics.selectionClick();
-                  Clipboard.setData(ClipboardData(text: group.inviteCode));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Invite code copied')),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    SafeHaptics.selectionClick();
+                    Clipboard.setData(ClipboardData(text: group.inviteCode));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Invite code copied')),
+                    );
+                  },
+                  icon: const Icon(Icons.content_copy_rounded, size: 15),
+                  label: const Text('Copy'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // GROUP RULES (quiet accountability, no chat)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.surfaceBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'GROUP RULES',
+                  style: GoogleFonts.jetBrainsMono(
+                    color: colors.textMuted,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ...List.generate(rules.length, (i) {
+                  final numStr = (i + 1).toString().padLeft(2, '0');
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: i < rules.length - 1 ? 6 : 0),
+                    child: _ruleRow(colors, numStr, rules[i]),
                   );
-                },
-                icon: const Icon(Icons.content_copy_rounded, size: 15),
-                label: const Text('Copy'),
-              ),
-            ],
+                }),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 14),
+        ],
 
-        // GROUP RULES (quiet accountability, no chat)
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.surfaceBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'GROUP RULES',
-                style: GoogleFonts.jetBrainsMono(
-                  color: colors.textMuted,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _ruleRow(colors, '01', 'Log genuine focused study sessions only.'),
-              const SizedBox(height: 6),
-              _ruleRow(colors, '02', 'Tag your active ${courseWord.toLowerCase()} before starting.'),
-              const SizedBox(height: 6),
-              _ruleRow(colors, '03', 'Quiet accountability space — display names only, zero chat.'),
-            ],
-          ),
-        ),
         const SizedBox(height: 14),
 
         // LEAVE / DELETE

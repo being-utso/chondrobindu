@@ -1,6 +1,7 @@
 // ignore_for_file: subtype_of_sealed_class
 import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/repositories/groups_repository.dart';
+import 'package:chondrobindu/groups/repositories/mock_groups_repository.dart';
 import 'package:chondrobindu/models/user_profile.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -129,7 +130,9 @@ void main() {
       expect(group.ownerUid, 'user_abc');
       expect(group.trackTag, '');
       expect(group.cap, 30);
-      expect(db.batchSetPaths, hasLength(5));
+      expect(db.batchSetPaths, hasLength(7));
+      expect(db.batchSetPaths, contains('group_names/test'));
+      expect(db.batchSetPaths, contains('directory/groups_all_0'));
       for (final p in db.batchSetPaths) {
         expect(p.split('/').every((seg) => seg.isNotEmpty), isTrue, reason: 'Empty segment in $p');
       }
@@ -205,6 +208,32 @@ void main() {
       expect(
         () => repo.getMyGroups(['g1']),
         throwsA(isA<FirebaseException>()),
+      );
+    });
+
+    test('StudyGroup.normalizeNameKey & isTrackEligible work consistently', () {
+      expect(StudyGroup.normalizeNameKey('  Test / Group  '), 'test-group');
+      expect(StudyGroup.normalizeNameKey('Test'), StudyGroup.normalizeNameKey('test'));
+      expect(StudyGroup.isTrackEligible(groupTrackTag: '', userTrackTag: 'college'), isTrue);
+      expect(StudyGroup.isTrackEligible(groupTrackTag: 'university', userTrackTag: 'college'), isFalse);
+      expect(StudyGroup.isTrackEligible(groupTrackTag: 'college', userTrackTag: 'hsc'), isTrue);
+    });
+
+    test('MockGroupsRepository rejects duplicate group names & wrong-stream joins', () async {
+      final repo = MockGroupsRepository(enableSimulation: false);
+      await repo.createGroup(uid: 'u1', displayName: 'Utso', name: 'Unique Circle');
+      expect(
+        () => repo.createGroup(uid: 'u2', displayName: 'Ayan', name: 'unique   circle'),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        () => repo.joinByInviteCode(
+          uid: 'u3',
+          displayName: 'HSC Peer',
+          rawCode: 'CB7K4M',
+          userTrackTag: 'college',
+        ),
+        throwsA(isA<StateError>()),
       );
     });
   });

@@ -14,6 +14,7 @@ import '../providers/groups_providers.dart';
 import '../repositories/mock_groups_repository.dart';
 import '../utils/study_clock.dart';
 import 'create_join_group_dialogs.dart';
+import 'groups_admin_tab.dart';
 import 'groups_banners.dart';
 import 'groups_empty_discover_view.dart';
 import 'groups_leaderboard_tab.dart';
@@ -41,10 +42,12 @@ class GroupsWorkspaceScreen extends ConsumerStatefulWidget {
 
 class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
     with WidgetsBindingObserver {
-  int _tabIndex = 0; // 0: Live, 1: Leaderboard, 2: Members, 3: Settings
+  int _tabIndex = 0; // 0: Live, 1: Leaderboard, 2: Members, 3: Settings, 4: Admin
   bool _showDiscover = false;
   List<GroupMember> _membersMeta = const [];
+  List<JoinRequest> _joinRequests = const [];
   List<DirectoryGroupItem> _directory = const [];
+  final Set<String> _requestedGroupIds = {};
   String? _loadedGid;
 
   @override
@@ -86,20 +89,27 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
   }
 
   Future<void> _loadDirectory() async {
-    final profile = ref.read(userProfileProvider);
-    final trackTag = profile.isUniversityStudent ? 'university' : 'hsc';
     try {
-      final list = await ref.read(groupsRepositoryProvider).browsePublicDirectory(trackTag: trackTag);
+      final list = await ref.read(groupsRepositoryProvider).browsePublicDirectory();
       if (mounted) setState(() => _directory = list);
     } catch (_) {}
   }
 
-  Future<void> _loadMembersMeta(String gid) async {
+  Future<void> _loadMembersMeta(String gid, {bool isAdmin = false}) async {
     if (_loadedGid == gid) return;
     _loadedGid = gid;
     try {
       final list = await ref.read(groupsRepositoryProvider).getGroupMembers(gid);
-      if (mounted) setState(() => _membersMeta = list);
+      List<JoinRequest> reqs = const [];
+      if (isAdmin) {
+        reqs = await ref.read(groupsRepositoryProvider).getJoinRequests(gid);
+      }
+      if (mounted) {
+        setState(() {
+          _membersMeta = list;
+          _joinRequests = reqs;
+        });
+      }
     } catch (_) {}
   }
 
@@ -134,13 +144,13 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
         if (mounted) ref.read(activeGroupIdProvider.notifier).state = activeGid;
       });
     }
-    if (activeGid != null) {
-      _loadMembersMeta(activeGid);
-    }
-
     final activeGroup = groups.isNotEmpty
         ? groups.firstWhere((g) => g.gid == activeGid, orElse: () => groups.first)
         : null;
+    if (activeGroup != null) {
+      final isAdmin = activeGroup.isAdmin(profile.uid);
+      _loadMembersMeta(activeGroup.gid, isAdmin: isAdmin);
+    }
     final liveAsync = activeGroup != null
         ? ref.watch(activeGroupLiveMembersProvider(activeGroup.gid))
         : const AsyncValue<List<LiveMemberState>>.data([]);
@@ -187,6 +197,10 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                               if (activeGroup == null || _showDiscover)
                                 GroupsEmptyDiscoverView(
                                   directory: _directory,
+                                  userTrackTag: profile.streamTrackTag,
+                                  joinedGroupIds: groups.map((g) => g.gid).toSet(),
+                                  requestedGroupIds: _requestedGroupIds,
+                                  showHero: !_showDiscover && activeGroup == null,
                                   onCreateGroup: () => showDialog<void>(
                                     context: context,
                                     builder: (_) => const CreateGroupDialog(),
@@ -196,16 +210,51 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                                     builder: (_) => const JoinGroupByCodeDialog(),
                                   ),
                                   onJoinPublic: (item) async {
-                                    final joined = await ref.read(groupsRepositoryProvider).joinByGroupId(
-                                          uid: profile.uid,
-                                          displayName: profile.displayName,
+                                    try {
+                                      final joined = await ref.read(groupsRepositoryProvider).joinByGroupId(
+                                            uid: profile.uid,
+                                            displayName: profile.displayName,
+                                            gid: item.gid,
+                                            userTrackTag: profile.streamTrackTag,
+                                            currentGroupIds: profile.groupIds,
+                                          );
+                                      ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
+                                      ref.read(activeGroupIdProvider.notifier).state = joined.gid;
+                                      setState(() => _showDiscover = false);
+                                      ref.invalidate(myGroupsProvider);
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
+                                      );
+                                    }
+                                  },
+                                  onRequestToJoin: (item) async {
+                                    try {
+                                      await ref.read(groupsRepositoryProvider).requestToJoin(
+                                            gid: item.gid,
+                                            uid: profile.uid,
+                                            displayName: profile.displayName,
+                                            userTrackTag: profile.streamTrackTag,
+                                          );
+                                      if (mounted) {
+                                        setState(() => _requestedGroupIds.add(item.gid));
+                                      }
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
+                                      );
+                                    }
+                                  },
+                                  onCancelRequest: (item) async {
+                                    await ref.read(groupsRepositoryProvider).cancelJoinRequest(
                                           gid: item.gid,
-                                          currentGroupIds: profile.groupIds,
+                                          uid: profile.uid,
                                         );
-                                    ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
-                                    ref.read(activeGroupIdProvider.notifier).state = joined.gid;
-                                    setState(() => _showDiscover = false);
-                                    ref.invalidate(myGroupsProvider);
+                                    if (mounted) {
+                                      setState(() => _requestedGroupIds.remove(item.gid));
+                                    }
                                   },
                                 )
                               else
@@ -398,7 +447,14 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
     required String courseWord,
   }) {
     final metaByUid = {for (final m in _membersMeta) m.uid: m};
-    const tabs = ['Live', 'Leaderboard', 'Members', 'Settings'];
+    final isAdmin = group.isAdmin(currentUid);
+    final tabs = [
+      'Live',
+      'Leaderboard',
+      'Members',
+      'Settings',
+      if (isAdmin) 'Admin',
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -545,12 +601,13 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                   reason: 'Inappropriate activity',
                 ),
           )
-        else
+        else if (_tabIndex == 3)
           GroupsSettingsTab(
             group: group,
             myMembership: metaByUid[currentUid],
             currentUid: currentUid,
             courseWord: courseWord,
+            showInviteAndRules: false,
             onUpdatePrivacy: ({shareLive, shareSubject, shareStreak}) async {
               final current = metaByUid[currentUid];
               await ref.read(groupsRepositoryProvider).updatePrivacyFlags(
@@ -561,7 +618,7 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                     shareStreak: shareStreak ?? current?.shareStreak ?? true,
                   );
               _loadedGid = null;
-              _loadMembersMeta(group.gid);
+              _loadMembersMeta(group.gid, isAdmin: isAdmin);
             },
             onLeaveGroup: () async {
               await ref.read(groupsRepositoryProvider).leaveGroup(gid: group.gid, uid: currentUid);
@@ -573,6 +630,56 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
               ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
               ref.invalidate(myGroupsProvider);
             },
+          )
+        else if (isAdmin)
+          GroupsAdminTab(
+            group: group,
+            joinRequests: _joinRequests,
+            liveMembers: liveMembers,
+            membershipList: _membersMeta,
+            currentUid: currentUid,
+            onAcceptRequest: (req) async {
+              await ref.read(groupsRepositoryProvider).acceptJoinRequest(
+                    gid: group.gid,
+                    targetUid: req.uid,
+                    displayName: req.displayName,
+                    shardCount: group.shardCount,
+                    cap: group.cap,
+                  );
+              _loadedGid = null;
+              await _loadMembersMeta(group.gid, isAdmin: true);
+              ref.invalidate(myGroupsProvider);
+            },
+            onRejectRequest: (req) async {
+              await ref.read(groupsRepositoryProvider).rejectJoinRequest(
+                    gid: group.gid,
+                    targetUid: req.uid,
+                  );
+              _loadedGid = null;
+              await _loadMembersMeta(group.gid, isAdmin: true);
+            },
+            onSaveGroupSettings: ({
+              required description,
+              required rules,
+              required visibility,
+              required cap,
+              bool rotateInviteCode = false,
+            }) async {
+              await ref.read(groupsRepositoryProvider).updateGroupSettings(
+                    gid: group.gid,
+                    description: description,
+                    rules: rules,
+                    visibility: visibility,
+                    cap: cap,
+                    rotateInviteCode: rotateInviteCode,
+                  );
+              ref.invalidate(myGroupsProvider);
+            },
+            onToggleAdmin: (uid, role) => ref
+                .read(groupsRepositoryProvider)
+                .updateMemberRole(gid: group.gid, targetUid: uid, role: role),
+            onRemoveMember: (uid) =>
+                ref.read(groupsRepositoryProvider).kickMember(gid: group.gid, targetUid: uid),
           ),
       ],
     );
@@ -706,11 +813,13 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                 ),
               ),
               const SizedBox(height: 10),
-              _ruleLine(colors, '01', 'Log genuine focused study sessions only.'),
-              const SizedBox(height: 6),
-              _ruleLine(colors, '02', 'Tag your active ${courseWord.toLowerCase()} before starting.'),
-              const SizedBox(height: 6),
-              _ruleLine(colors, '03', 'Quiet accountability space — display names only.'),
+              ...List.generate(group.effectiveRules.length, (i) {
+                final numStr = (i + 1).toString().padLeft(2, '0');
+                return Padding(
+                  padding: EdgeInsets.only(bottom: i < group.effectiveRules.length - 1 ? 6 : 0),
+                  child: _ruleLine(colors, numStr, group.effectiveRules[i]),
+                );
+              }),
             ],
           ),
         ),
@@ -721,14 +830,16 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
             borderRadius: BorderRadius.circular(14),
             onTap: () {
               SafeHaptics.selectionClick();
-              setState(() => _tabIndex = 2);
+              setState(() => _tabIndex = 4);
             },
             child: Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: colors.surface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: colors.surfaceBorder),
+                border: Border.all(
+                  color: _tabIndex == 4 ? colors.primary : colors.surfaceBorder,
+                ),
               ),
               child: Row(
                 children: [
@@ -744,6 +855,24 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                       ),
                     ),
                   ),
+                  if (_joinRequests.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: colors.secondary.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${_joinRequests.length}',
+                        style: GoogleFonts.jetBrainsMono(
+                          color: colors.secondary,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Icon(Icons.chevron_right_rounded, size: 18, color: colors.textMuted),
                 ],
               ),
