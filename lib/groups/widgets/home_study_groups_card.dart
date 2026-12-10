@@ -151,25 +151,29 @@ class HomeStudyGroupsCard extends ConsumerWidget {
               children: [
                 Icon(Icons.groups_rounded, color: colors.primary, size: 20),
                 const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      topGroup.name,
-                      style: GoogleFonts.plusJakartaSans(
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        topGroup.name,
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    Text(
-                      '${liveNow.length} studying now • ${topGroup.memberCount} members',
-                      style: GoogleFonts.jetBrainsMono(
-                        color: liveNow.isNotEmpty ? const Color(0xFF4ADE80) : colors.textMuted,
-                        fontSize: 11,
+                      Text(
+                        '${liveNow.length} studying now • ${topGroup.memberCount} members',
+                        style: GoogleFonts.jetBrainsMono(
+                          color: liveNow.isNotEmpty ? colors.secondary : colors.textMuted,
+                          fontSize: 11,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),

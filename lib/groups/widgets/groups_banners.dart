@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../config/groups_remote_config.dart';
 
 /// Offline status banner matching Stitch `workspace_members_dark` ("Showing saved data (offline)").
 class GroupsOfflineBanner extends StatelessWidget {
@@ -167,6 +169,43 @@ class GroupsLoadingSkeleton extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+/// Debug-only Spark quota telemetry pill showing live read/write counts.
+class GroupsDebugQuotaPill extends StatelessWidget {
+  const GroupsDebugQuotaPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!kDebugMode) return const SizedBox.shrink();
+    final colors = AppColors.of(context);
+    return ValueListenableBuilder<int>(
+      valueListenable: GroupsRemoteConfig.instance.debugReadCount,
+      builder: (_, reads, __) {
+        return ValueListenableBuilder<int>(
+          valueListenable: GroupsRemoteConfig.instance.debugWriteCount,
+          builder: (_, writes, __) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: colors.recessed,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: colors.surfaceBorder),
+              ),
+              child: Text(
+                'SPARK R:$reads W:$writes',
+                style: GoogleFonts.jetBrainsMono(
+                  color: colors.textMuted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

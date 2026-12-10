@@ -205,13 +205,21 @@ class _GroupsLiveTabState extends State<GroupsLiveTab> {
               Positioned(
                 right: 0,
                 bottom: 0,
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: colors.secondary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: colors.surface, width: 1.5),
+                child: AnimatedOpacity(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 650),
+                  opacity: MediaQuery.disableAnimationsOf(context)
+                      ? 1.0
+                      : (_now.second.isEven ? 1.0 : 0.45),
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: colors.secondary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.surface, width: 1.5),
+                    ),
                   ),
                 ),
               ),

@@ -746,6 +746,8 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
             ),
           ),
         ],
+        const SizedBox(height: 12),
+        const Align(alignment: Alignment.centerRight, child: GroupsDebugQuotaPill()),
       ],
     );
   }
