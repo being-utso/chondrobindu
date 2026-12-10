@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -49,8 +51,11 @@ class _CreateGroupDialogState extends ConsumerState<CreateGroupDialog> {
     });
     try {
       final profile = ref.read(userProfileProvider);
+      final resolvedUid = profile.uid.isNotEmpty
+          ? profile.uid
+          : (Firebase.apps.isNotEmpty ? (FirebaseAuth.instance.currentUser?.uid ?? '') : '');
       final group = await ref.read(groupsRepositoryProvider).createGroup(
-            uid: profile.uid,
+            uid: resolvedUid,
             displayName: profile.displayName,
             name: name,
             description: _descCtrl.text.trim(),
@@ -260,9 +265,12 @@ class _JoinGroupByCodeDialogState extends ConsumerState<JoinGroupByCodeDialog> {
     });
     try {
       final profile = ref.read(userProfileProvider);
+      final resolvedUid = profile.uid.isNotEmpty
+          ? profile.uid
+          : (Firebase.apps.isNotEmpty ? (FirebaseAuth.instance.currentUser?.uid ?? '') : '');
       final stats = await ref.read(personalStatsSummaryProvider.future);
       final group = await ref.read(groupsRepositoryProvider).joinByInviteCode(
-            uid: profile.uid,
+            uid: resolvedUid,
             displayName: profile.displayName,
             rawCode: code,
             currentGroupIds: profile.groupIds,
@@ -383,9 +391,12 @@ class _DiscoverPublicGroupsDialogState
     });
     try {
       final profile = ref.read(userProfileProvider);
+      final resolvedUid = profile.uid.isNotEmpty
+          ? profile.uid
+          : (Firebase.apps.isNotEmpty ? (FirebaseAuth.instance.currentUser?.uid ?? '') : '');
       final stats = await ref.read(personalStatsSummaryProvider.future);
       final group = await ref.read(groupsRepositoryProvider).joinByGroupId(
-            uid: profile.uid,
+            uid: resolvedUid,
             displayName: profile.displayName,
             gid: item.gid,
             currentGroupIds: profile.groupIds,

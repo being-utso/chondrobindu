@@ -48,7 +48,10 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
       final data = doc.data();
 
       if (doc.exists && data != null) {
-        var profile = UserProfile.fromMap(data);
+        var profile = UserProfile.fromMap(data, doc.id);
+        if (profile.uid.isEmpty) {
+          profile = profile.copyWith(uid: uid);
+        }
 
         if (currentUser != null) {
           bool needsUpdate = false;

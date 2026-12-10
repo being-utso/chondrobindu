@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
@@ -11,14 +12,37 @@ import 'i_groups_repository.dart';
 
 /// Quota-protected Firestore repository for YPT-style Study Groups.
 class GroupsRepository implements IGroupsRepository {
-  GroupsRepository({FirebaseFirestore? firestore}) : _firestore = firestore;
+  GroupsRepository({FirebaseFirestore? firestore, FirebaseAuth? auth})
+      : _firestore = firestore,
+        _auth = auth;
 
   final FirebaseFirestore? _firestore;
+  final FirebaseAuth? _auth;
 
   FirebaseFirestore? get _db {
     if (_firestore != null) return _firestore;
     if (Firebase.apps.isEmpty) return null;
     return FirebaseFirestore.instance;
+  }
+
+  /// Resolves a non-empty user ID from [uid] or the active [FirebaseAuth] user.
+  String _resolveUid(String uid) {
+    final trimmed = uid.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    final authUid = _auth?.currentUser?.uid ??
+        (Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null);
+    if (authUid != null && authUid.trim().isNotEmpty) {
+      return authUid.trim();
+    }
+    throw ArgumentError('Cannot perform group action: active user ID (uid) is empty. Please sign in again.');
+  }
+
+  String _requireNonEmpty(String value, String fieldName) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Cannot perform group action: $fieldName must be non-empty.');
+    }
+    return trimmed;
   }
 
   static const String _codeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -74,19 +98,21 @@ class GroupsRepository implements IGroupsRepository {
     final db = _db;
     if (db == null) throw StateError('Firestore unavailable.');
 
+    final resolvedUid = _resolveUid(uid);
+    final safeName = _requireNonEmpty(name, 'group name');
     final now = DateTime.now();
-    final safeName = name.trim();
     final safeDisplay = displayName.trim().isEmpty ? 'Student' : displayName.trim();
     final clampedCap = cap.clamp(2, GroupsRemoteConfig.instance.maxGroupCap);
     final groupRef = db.collection('groups').doc();
-    final inviteCode = _generateInviteCode();
+    final resolvedGid = _requireNonEmpty(groupRef.id, 'group id');
+    final inviteCode = _requireNonEmpty(_generateInviteCode(), 'invite code');
 
     final group = StudyGroup(
-      gid: groupRef.id,
+      gid: resolvedGid,
       name: safeName,
       description: description.trim(),
       visibility: visibility,
-      ownerUid: uid,
+      ownerUid: resolvedUid,
       admins: const [],
       memberCount: 1,
       cap: clampedCap,
@@ -98,7 +124,7 @@ class GroupsRepository implements IGroupsRepository {
     );
 
     final member = GroupMember(
-      uid: uid,
+      uid: resolvedUid,
       role: GroupRole.owner,
       shareLive: true,
       shareSubject: false,
@@ -123,21 +149,21 @@ class GroupsRepository implements IGroupsRepository {
     try {
       final batch = db.batch();
       batch.set(groupRef, group.toMap(isCreate: true));
-      batch.set(groupRef.collection('members').doc(uid), member.toMap(isCreate: true));
-      batch.set(groupRef.collection('live').doc('state'), {uid: initialEntry});
+      batch.set(groupRef.collection('members').doc(resolvedUid), member.toMap(isCreate: true));
+      batch.set(groupRef.collection('live').doc('state'), {resolvedUid: initialEntry});
       batch.set(db.collection('invites').doc(inviteCode), {
-        'gid': groupRef.id,
-        'ownerUid': uid,
+        'gid': resolvedGid,
+        'ownerUid': resolvedUid,
       });
       batch.set(
-        db.collection('users').doc(uid),
-        {'groupIds': FieldValue.arrayUnion([groupRef.id])},
+        db.collection('users').doc(resolvedUid),
+        {'groupIds': FieldValue.arrayUnion([resolvedGid])},
         SetOptions(merge: true),
       );
       if (visibility == GroupVisibility.public) {
-        final shardId = _directoryShardId(trackTag);
+        final shardId = _requireNonEmpty(_directoryShardId(trackTag), 'directory shard id');
         final dirItem = DirectoryGroupItem(
-          gid: groupRef.id,
+          gid: resolvedGid,
           name: safeName,
           description: description.trim(),
           trackTag: trackTag.trim(),
@@ -217,15 +243,17 @@ class GroupsRepository implements IGroupsRepository {
     final db = _db;
     if (db == null) throw StateError('Firestore unavailable.');
 
-    final groupRef = db.collection('groups').doc(gid);
+    final resolvedUid = _resolveUid(uid);
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
+    final groupRef = db.collection('groups').doc(resolvedGid);
     final groupSnap = await groupRef.get();
     GroupsRemoteConfig.instance.recordRead('groups_join', 1);
     if (!groupSnap.exists || groupSnap.data() == null) {
       throw StateError('Group not found.');
     }
-    final group = StudyGroup.fromMap(gid, groupSnap.data()!);
+    final group = StudyGroup.fromMap(resolvedGid, groupSnap.data()!);
     if (group.deleted) throw StateError('This group has been deleted.');
-    if (currentGroupIds.contains(gid)) return group;
+    if (currentGroupIds.contains(resolvedGid)) return group;
     if (group.memberCount >= group.cap) {
       throw StateError('Group is full (${group.cap}/${group.cap}).');
     }
@@ -256,7 +284,7 @@ class GroupsRepository implements IGroupsRepository {
     };
 
     final member = GroupMember(
-      uid: uid,
+      uid: resolvedUid,
       role: GroupRole.member,
       shareLive: true,
       shareSubject: false,
@@ -264,16 +292,16 @@ class GroupsRepository implements IGroupsRepository {
     );
 
     final batch = db.batch();
-    batch.set(groupRef.collection('members').doc(uid), member.toMap(isCreate: true));
+    batch.set(groupRef.collection('members').doc(resolvedUid), member.toMap(isCreate: true));
     batch.update(groupRef, {'memberCount': FieldValue.increment(1)});
     batch.set(
-      _liveShardRef(db, gid, uid, group.shardCount),
-      {uid: entry},
+      _liveShardRef(db, resolvedGid, resolvedUid, group.shardCount),
+      {resolvedUid: entry},
       SetOptions(merge: true),
     );
     batch.set(
-      db.collection('users').doc(uid),
-      {'groupIds': FieldValue.arrayUnion([gid])},
+      db.collection('users').doc(resolvedUid),
+      {'groupIds': FieldValue.arrayUnion([resolvedGid])},
       SetOptions(merge: true),
     );
     await batch.commit();
@@ -290,15 +318,17 @@ class GroupsRepository implements IGroupsRepository {
   }) async {
     final db = _db;
     if (db == null) return;
+    final resolvedUid = _resolveUid(uid);
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
     try {
-      final groupRef = db.collection('groups').doc(gid);
+      final groupRef = db.collection('groups').doc(resolvedGid);
       final batch = db.batch();
-      batch.delete(groupRef.collection('members').doc(uid));
+      batch.delete(groupRef.collection('members').doc(resolvedUid));
       batch.update(groupRef, {'memberCount': FieldValue.increment(-1)});
-      batch.update(_liveShardRef(db, gid, uid, shardCount), {uid: FieldValue.delete()});
+      batch.update(_liveShardRef(db, resolvedGid, resolvedUid, shardCount), {resolvedUid: FieldValue.delete()});
       batch.set(
-        db.collection('users').doc(uid),
-        {'groupIds': FieldValue.arrayRemove([gid])},
+        db.collection('users').doc(resolvedUid),
+        {'groupIds': FieldValue.arrayRemove([resolvedGid])},
         SetOptions(merge: true),
       );
       await batch.commit();
@@ -318,14 +348,16 @@ class GroupsRepository implements IGroupsRepository {
   }) async {
     final db = _db;
     if (db == null) return;
+    final resolvedTargetUid = _requireNonEmpty(targetUid, 'target user id');
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
     try {
-      final groupRef = db.collection('groups').doc(gid);
+      final groupRef = db.collection('groups').doc(resolvedGid);
       final batch = db.batch();
-      batch.delete(groupRef.collection('members').doc(targetUid));
+      batch.delete(groupRef.collection('members').doc(resolvedTargetUid));
       batch.update(groupRef, {'memberCount': FieldValue.increment(-1)});
       batch.update(
-        _liveShardRef(db, gid, targetUid, shardCount),
-        {targetUid: FieldValue.delete()},
+        _liveShardRef(db, resolvedGid, resolvedTargetUid, shardCount),
+        {resolvedTargetUid: FieldValue.delete()},
       );
       await batch.commit();
       GroupsRemoteConfig.instance.recordWrite('groups_kick', 3);
@@ -393,8 +425,10 @@ class GroupsRepository implements IGroupsRepository {
   }) async {
     final db = _db;
     if (db == null) return;
+    final resolvedUid = _resolveUid(uid);
+    final resolvedGid = _requireNonEmpty(gid, 'group id');
     try {
-      await db.collection('groups').doc(gid).collection('members').doc(uid).update({
+      await db.collection('groups').doc(resolvedGid).collection('members').doc(resolvedUid).update({
         'shareLive': shareLive,
         'shareSubject': shareSubject,
         'shareStreak': shareStreak,
