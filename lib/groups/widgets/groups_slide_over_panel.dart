@@ -223,12 +223,14 @@ class _GroupsSlideOverPanelState extends ConsumerState<GroupsSlideOverPanel> {
                                 builder: (_) => const JoinGroupByCodeDialog(),
                               ),
                               onJoinPublic: (item) async {
-                                await ref.read(groupsRepositoryProvider).joinByGroupId(
+                                final joined = await ref.read(groupsRepositoryProvider).joinByGroupId(
                                       uid: profile.uid,
                                       displayName: profile.displayName,
                                       gid: item.gid,
                                       currentGroupIds: profile.groupIds,
                                     );
+                                ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
+                                ref.read(activeGroupIdProvider.notifier).state = joined.gid;
                                 ref.invalidate(myGroupsProvider);
                               },
                             )

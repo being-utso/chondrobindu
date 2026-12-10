@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -32,12 +33,31 @@ final groupsRepositoryProvider = Provider<IGroupsRepository>((ref) {
   return GroupsRepository();
 });
 
+final _didVerifyUserGroupIdsProvider = StateProvider<bool>((ref) => false);
+
 /// Cached list of the user's joined study groups (no background listeners).
 final myGroupsProvider = FutureProvider<List<StudyGroup>>((ref) async {
   final profile = ref.watch(userProfileProvider);
   final repo = ref.watch(groupsRepositoryProvider);
   if (repo is MockGroupsRepository) {
     return repo.getMyGroups(profile.groupIds);
+  }
+  if (repo is GroupsRepository) {
+    var ids = profile.groupIds;
+    if (ids.isEmpty && !ref.read(_didVerifyUserGroupIdsProvider)) {
+      final authUid = Firebase.apps.isNotEmpty ? (FirebaseAuth.instance.currentUser?.uid ?? '') : '';
+      final uid = profile.uid.isNotEmpty ? profile.uid : authUid;
+      if (uid.isNotEmpty) {
+        ref.read(_didVerifyUserGroupIdsProvider.notifier).state = true;
+        final fetched = await repo.fetchUserGroupIdsOnce(uid);
+        if (fetched.isNotEmpty) {
+          ids = fetched;
+          ref.read(userProfileProvider.notifier).setGroupIds(fetched);
+        }
+      }
+    }
+    if (ids.isEmpty) return const [];
+    return repo.getMyGroups(ids);
   }
   if (!profile.isLoaded || profile.groupIds.isEmpty) return const [];
   return repo.getMyGroups(profile.groupIds);

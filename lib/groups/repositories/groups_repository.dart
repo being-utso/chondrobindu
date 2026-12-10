@@ -440,24 +440,47 @@ class GroupsRepository implements IGroupsRepository {
     }
   }
 
+  /// Fetches `users/{uid}.groupIds` directly from Firestore once as a fallback.
+  Future<List<String>> fetchUserGroupIdsOnce(String uid) async {
+    final db = _db;
+    if (db == null) return const [];
+    final resolvedUid = _resolveUid(uid);
+    final snap = await db.collection('users').doc(resolvedUid).get();
+    GroupsRemoteConfig.instance.recordRead('user_group_ids', 1);
+    final data = snap.data();
+    if (data == null) return const [];
+    final raw = data['groupIds'];
+    if (raw is! List) return const [];
+    return raw.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  }
+
   /// Fetches groups by ID using `get()` + Firestore local cache (no background listeners).
+  /// Rethrows if every requested group fetch fails so callers can surface the error state.
   @override
   Future<List<StudyGroup>> getMyGroups(List<String> groupIds) async {
     final db = _db;
-    if (db == null || groupIds.isEmpty) return const [];
+    final cleanIds = groupIds.map((g) => g.trim()).where((g) => g.isNotEmpty).toList();
+    if (db == null || cleanIds.isEmpty) return const [];
     final results = <StudyGroup>[];
-    for (final gid in groupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+    Object? lastError;
+    int successCount = 0;
+    for (final gid in cleanIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
       try {
         final snap = await db.collection('groups').doc(gid).get();
         GroupsRemoteConfig.instance.recordRead('groups_list', 1);
+        successCount++;
         if (snap.exists && snap.data() != null) {
           final g = StudyGroup.fromMap(gid, snap.data()!);
           if (!g.deleted) results.add(g);
         }
       } catch (e) {
+        lastError = e;
         debugPrint('[GROUPS] Failed to load group $gid: $e');
         _handleFirestoreError(e);
       }
+    }
+    if (successCount == 0 && lastError != null) {
+      throw lastError;
     }
     return results;
   }

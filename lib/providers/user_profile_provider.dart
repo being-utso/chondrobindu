@@ -97,6 +97,25 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
     }
   }
 
+  /// Updates in-memory `groupIds` immediately after create/join/leave without a full reload.
+  void addGroupId(String gid) {
+    final trimmed = gid.trim();
+    if (trimmed.isEmpty || state.groupIds.contains(trimmed)) return;
+    state = state.copyWith(groupIds: [...state.groupIds, trimmed]);
+  }
+
+  void removeGroupId(String gid) {
+    final trimmed = gid.trim();
+    if (trimmed.isEmpty || !state.groupIds.contains(trimmed)) return;
+    state = state.copyWith(
+      groupIds: state.groupIds.where((id) => id != trimmed).toList(),
+    );
+  }
+
+  void setGroupIds(List<String> groupIds) {
+    state = state.copyWith(groupIds: List<String>.unmodifiable(groupIds));
+  }
+
   /// Master method for handling all pin combinations safely
   Future<void> updatePinnedExams({
     String? examTabId,

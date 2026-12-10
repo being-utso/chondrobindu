@@ -83,7 +83,7 @@ class StudyGroup {
       deleted: map['deleted'] as bool? ?? false,
       rev: (map['rev'] as num?)?.toInt() ?? 1,
       shardCount: ((map['shardCount'] as num?)?.toInt() ?? 1).clamp(1, 8),
-      createdAt: created is Timestamp ? created.toDate() : null,
+      createdAt: _parseTimestamp(created),
     );
   }
 

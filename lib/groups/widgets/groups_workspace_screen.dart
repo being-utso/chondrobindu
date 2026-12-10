@@ -196,12 +196,14 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                                     builder: (_) => const JoinGroupByCodeDialog(),
                                   ),
                                   onJoinPublic: (item) async {
-                                    await ref.read(groupsRepositoryProvider).joinByGroupId(
+                                    final joined = await ref.read(groupsRepositoryProvider).joinByGroupId(
                                           uid: profile.uid,
                                           displayName: profile.displayName,
                                           gid: item.gid,
                                           currentGroupIds: profile.groupIds,
                                         );
+                                    ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
+                                    ref.read(activeGroupIdProvider.notifier).state = joined.gid;
                                     setState(() => _showDiscover = false);
                                     ref.invalidate(myGroupsProvider);
                                   },
@@ -563,10 +565,12 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
             },
             onLeaveGroup: () async {
               await ref.read(groupsRepositoryProvider).leaveGroup(gid: group.gid, uid: currentUid);
+              ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
               ref.invalidate(myGroupsProvider);
             },
             onDeleteGroup: () async {
               await ref.read(groupsRepositoryProvider).softDeleteGroup(gid: group.gid);
+              ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
               ref.invalidate(myGroupsProvider);
             },
           ),
