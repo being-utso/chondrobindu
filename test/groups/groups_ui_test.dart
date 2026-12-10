@@ -2,9 +2,13 @@ import 'package:chondrobindu/core/theme/app_theme.dart';
 import 'package:chondrobindu/groups/config/groups_remote_config.dart';
 import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/providers/groups_providers.dart';
+import 'package:chondrobindu/groups/repositories/mock_groups_repository.dart';
 import 'package:chondrobindu/groups/utils/study_clock.dart';
+import 'package:chondrobindu/groups/widgets/groups_banners.dart';
 import 'package:chondrobindu/groups/widgets/groups_home_screen.dart';
 import 'package:chondrobindu/groups/widgets/groups_mobile_sheet.dart';
+import 'package:chondrobindu/groups/widgets/groups_slide_over_panel.dart';
+import 'package:chondrobindu/groups/widgets/groups_workspace_screen.dart';
 import 'package:chondrobindu/groups/widgets/home_study_groups_card.dart';
 import 'package:chondrobindu/groups/widgets/timer_group_broadcast_bar.dart';
 import 'package:chondrobindu/providers/firestore_providers.dart';
@@ -390,6 +394,99 @@ void main() {
         expect(find.text('INVITE CODE'), findsOneWidget);
         expect(find.textContaining('group chat'), findsNothing);
       }
+    });
+
+    testWidgets('GroupsSlideOverPanel & GroupsWorkspaceScreen render cleanly at 1440x900 (Dark & Light) + banners',
+        (tester) async {
+      GroupsRemoteConfig.instance.groupsEnabled = true;
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const profile = UserProfile(
+        uid: 'u_rafi',
+        displayName: 'Rafi A.',
+        isLoaded: true,
+        isUniversityStudent: true,
+      );
+
+      for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+        // 1. Desktop Slide-Over Panel (~400px)
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(body: Align(alignment: Alignment.centerRight, child: GroupsSlideOverPanel())),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump();
+        expect(find.text('YOUR TODAY'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('LEADERBOARD · TOP 5'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('LEADERBOARD · TOP 5'), findsOneWidget);
+        expect(find.text('Open full view'), findsWidgets);
+
+        // 2. Desktop 3-Pane Workspace (/groups)
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              home: const GroupsWorkspaceScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump();
+
+        expect(find.text('MY GROUPS'), findsOneWidget);
+        expect(find.text('YOUR STATS'), findsOneWidget);
+        expect(find.text('INVITE CODE'), findsOneWidget);
+        expect(find.text('GROUP RULES'), findsOneWidget);
+        expect(find.text('Admin Tools'), findsOneWidget);
+      }
+
+      // 3. Offline, Limited, and Skeleton banners
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            mockGroupsModeProvider.overrideWith((ref) => MockGroupsMode.offline),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  GroupsOfflineBanner(),
+                  GroupsLimitedBanner(),
+                  GroupsLoadingSkeleton(count: 2),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Showing saved data (offline)'), findsOneWidget);
+      expect(find.text('Groups temporarily limited'), findsOneWidget);
     });
   });
 }

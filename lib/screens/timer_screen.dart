@@ -3023,7 +3023,9 @@ class _TimerScreenState extends ConsumerState<TimerScreen>
                     ),
                   ],
 
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+                  const TimerGroupBroadcastBar(),
+                  const SizedBox(height: 16),
 
                   // Collapsible Atomic Syllabus Topics Section
                   if (liveTopics.isNotEmpty)
