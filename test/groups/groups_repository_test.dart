@@ -1,4 +1,5 @@
 // ignore_for_file: subtype_of_sealed_class
+import 'package:chondrobindu/groups/config/groups_remote_config.dart';
 import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/repositories/groups_repository.dart';
 import 'package:chondrobindu/groups/repositories/mock_groups_repository.dart';
@@ -350,16 +351,151 @@ void main() {
       });
       final repo = GroupsRepository(firestore: db, auth: _FakeAuth(_FakeUser('u1')));
 
+      final staleIds = List<String>.generate(12, (i) => 'g_missing_$i');
       final created = await repo.createGroup(
         uid: 'u1',
         displayName: 'Utso',
         name: 'Fresh Group',
-        currentGroupIds: ['g_active_1', 'g_active_2', 'g_deleted_1', 'g_missing_1', 'g_missing_2'],
+        currentGroupIds: ['g_active_1', 'g_active_2', 'g_deleted_1', ...staleIds],
       );
 
       expect(created.name, 'Fresh Group');
       expect(db.userSetPayloads, hasLength(1));
       expect(db.batchSetPaths, contains('groups/new_group_1'));
     });
+
+    test('GroupsRemoteConfig defaults to 15 joined groups and 5 simultaneous broadcasts', () {
+      expect(GroupsRemoteConfig.instance.maxGroupsPerUser, 15);
+      expect(GroupsRemoteConfig.instance.maxActiveBroadcastGroups, 5);
+    });
+
+    test('softDeleteGroup performs clean hard-delete of group, subcollections, locks, and owner groupIds', () async {
+      final db = _HardDeleteFirestore(
+        groupData: {
+          'name': 'Hard Delete Group',
+          'ownerUid': 'u1',
+          'inviteCode': 'HD1234',
+          'trackTag': '',
+          'visibility': 'invite',
+        },
+        subcollections: {
+          'groups/g_hd/live': ['state'],
+          'groups/g_hd/members': ['u1', 'u2'],
+          'groups/g_hd/join_requests': ['u3'],
+        },
+      );
+      final repo = GroupsRepository(firestore: db, auth: _FakeAuth(_FakeUser('u1')));
+
+      await repo.softDeleteGroup(gid: 'g_hd');
+
+      expect(db.deletedPaths, containsAll([
+        'groups/g_hd/live/state',
+        'groups/g_hd/members/u1',
+        'groups/g_hd/members/u2',
+        'groups/g_hd/join_requests/u3',
+        'group_names/hard-delete-group',
+        'invites/HD1234',
+        'groups/g_hd',
+      ]));
+      expect(db.batchSetPaths, contains('users/u1'));
+    });
   });
+}
+
+class _HardDeleteFirestore extends Fake implements FirebaseFirestore {
+  _HardDeleteFirestore({
+    required this.groupData,
+    required this.subcollections,
+  });
+
+  final Map<String, dynamic> groupData;
+  final Map<String, List<String>> subcollections;
+  final List<String> deletedPaths = [];
+  final List<String> batchSetPaths = [];
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _HardDeleteCollection(collectionPath, this);
+  }
+
+  @override
+  WriteBatch batch() => _HardDeleteBatch(this);
+}
+
+class _HardDeleteCollection extends Fake implements CollectionReference<Map<String, dynamic>> {
+  _HardDeleteCollection(this.path, this.db);
+  @override
+  final String path;
+  final _HardDeleteFirestore db;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? docPath]) {
+    final id = docPath ?? 'auto';
+    return _HardDeleteDocRef(id, '$path/$id', db);
+  }
+
+  @override
+  Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
+    final ids = db.subcollections[path] ?? const <String>[];
+    return _HardDeleteQuerySnap(
+      ids.map((id) => _HardDeleteQueryDocSnap(id, '$path/$id', db)).toList(),
+    );
+  }
+}
+
+class _HardDeleteDocRef extends Fake implements DocumentReference<Map<String, dynamic>> {
+  _HardDeleteDocRef(this.id, this.path, this.db);
+  @override
+  final String id;
+  @override
+  final String path;
+  final _HardDeleteFirestore db;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _HardDeleteCollection('$path/$collectionPath', db);
+  }
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
+    if (path == 'groups/g_hd') {
+      return _FakeDocSnap(id, db.groupData);
+    }
+    return _FakeDocSnap(id, null);
+  }
+}
+
+class _HardDeleteQuerySnap extends Fake implements QuerySnapshot<Map<String, dynamic>> {
+  _HardDeleteQuerySnap(this.docs);
+  @override
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs;
+}
+
+class _HardDeleteQueryDocSnap extends Fake implements QueryDocumentSnapshot<Map<String, dynamic>> {
+  _HardDeleteQueryDocSnap(this.id, this.path, this.db);
+  @override
+  final String id;
+  final String path;
+  final _HardDeleteFirestore db;
+
+  @override
+  DocumentReference<Map<String, dynamic>> get reference => _HardDeleteDocRef(id, path, db);
+}
+
+class _HardDeleteBatch extends Fake implements WriteBatch {
+  _HardDeleteBatch(this.db);
+  final _HardDeleteFirestore db;
+
+  @override
+  void delete(DocumentReference<Object?> document) {
+    db.deletedPaths.add(document.path);
+  }
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    db.batchSetPaths.add(document.path);
+  }
+
+  @override
+  Future<void> commit() async {}
 }

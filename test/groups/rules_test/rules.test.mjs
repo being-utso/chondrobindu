@@ -316,3 +316,58 @@ test('strict stream lock blocks wrong-stream user from joining or requesting eve
     }),
   );
 });
+
+test('owner can hard-delete group and all subcollections/locks; non-owner blocked', async () => {
+  await seedGroupWithMember({ gid: 'g_del', ownerUid: 'owner1', memberUid: 'user2', cap: 10, memberCount: 2 });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'groups', 'g_del'), {
+      ownerUid: 'owner1',
+      name: 'Delete Me',
+      inviteCode: 'DEL123',
+      visibility: 'invite',
+      cap: 10,
+      memberCount: 2,
+      deleted: false,
+      rev: 1,
+    });
+    await setDoc(doc(adminDb, 'groups', 'g_del', 'join_requests', 'user3'), {
+      uid: 'user3',
+      displayName: 'Pending',
+      status: 'pending',
+    });
+    await setDoc(doc(adminDb, 'group_names', 'delete-me'), {
+      gid: 'g_del',
+      ownerUid: 'owner1',
+      name: 'Delete Me',
+    });
+    await setDoc(doc(adminDb, 'invites', 'DEL123'), {
+      gid: 'g_del',
+      ownerUid: 'owner1',
+    });
+  });
+
+  const nonOwnerDb = testEnv.authenticatedContext('user2').firestore();
+  await assertFails(deleteDoc(doc(nonOwnerDb, 'groups', 'g_del', 'live', 'state')));
+  await assertFails(deleteDoc(doc(nonOwnerDb, 'groups', 'g_del')));
+  await assertFails(deleteDoc(doc(nonOwnerDb, 'group_names', 'delete-me')));
+  await assertFails(deleteDoc(doc(nonOwnerDb, 'invites', 'DEL123')));
+
+  const ownerDb = testEnv.authenticatedContext('owner1').firestore();
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'groups', 'g_del', 'live', 'state')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'groups', 'g_del', 'members', 'user2')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'groups', 'g_del', 'members', 'owner1')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'groups', 'g_del', 'join_requests', 'user3')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'group_names', 'delete-me')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'invites', 'DEL123')));
+  await assertSucceeds(deleteDoc(doc(ownerDb, 'groups', 'g_del')));
+});
+
+test('users/{uid}.groupIds enforces 15-group cap (<= 15 succeeds, 16 fails)', async () => {
+  const userDb = testEnv.authenticatedContext('u_cap').firestore();
+  const fifteen = Array.from({ length: 15 }, (_, i) => `g_${i}`);
+  const sixteen = Array.from({ length: 16 }, (_, i) => `g_${i}`);
+
+  await assertSucceeds(setDoc(doc(userDb, 'users', 'u_cap'), { groupIds: fifteen }));
+  await assertFails(updateDoc(doc(userDb, 'users', 'u_cap'), { groupIds: sixteen }));
+});

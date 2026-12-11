@@ -532,37 +532,74 @@ class GroupsRepository implements IGroupsRepository {
       final groupRef = db.collection('groups').doc(resolvedGid);
       final snap = await groupRef.get();
       final data = snap.data();
-      final batch = db.batch();
-      batch.update(groupRef, {
-        'deleted': true,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+
       final callerUid = _auth?.currentUser?.uid ??
           (Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null) ??
           (data?['ownerUid'] as String? ?? '');
-      if (callerUid.trim().isNotEmpty) {
-        batch.set(
-          db.collection('users').doc(callerUid.trim()),
-          {'groupIds': FieldValue.arrayRemove([resolvedGid])},
-          SetOptions(merge: true),
-        );
+
+      // Collect all subcollection docs (live/state + shards, members, join_requests)
+      // before deleting the parent group doc so security rules can verify ownerUid.
+      final subDocsToDelete = <DocumentReference<Map<String, dynamic>>>[];
+      for (final sub in const ['live', 'members', 'join_requests']) {
+        final subSnap = await groupRef.collection(sub).get();
+        for (final doc in subSnap.docs) {
+          subDocsToDelete.add(doc.reference);
+        }
       }
+
+      final rootDeletes = <DocumentReference<Map<String, dynamic>>>[];
       if (data != null) {
         final name = (data['name'] as String? ?? '').trim();
         if (name.isNotEmpty) {
-          batch.delete(db.collection('group_names').doc(StudyGroup.normalizeNameKey(name)));
+          rootDeletes.add(
+            db.collection('group_names').doc(StudyGroup.normalizeNameKey(name)),
+          );
         }
         final inviteCode = (data['inviteCode'] as String? ?? '').trim();
         if (inviteCode.isNotEmpty) {
-          batch.delete(db.collection('invites').doc(inviteCode));
+          rootDeletes.add(db.collection('invites').doc(inviteCode));
         }
       }
-      await batch.commit();
+      if (snap.exists) {
+        rootDeletes.add(groupRef);
+      }
+
+      // Commit in chunks of <= 450 operations; parent groupRef is in the last batch.
+      final allDeletes = [...subDocsToDelete, ...rootDeletes];
+      const chunkSize = 450;
+      if (allDeletes.isEmpty) {
+        if (callerUid.trim().isNotEmpty) {
+          await db.collection('users').doc(callerUid.trim()).set(
+            {'groupIds': FieldValue.arrayRemove([resolvedGid])},
+            SetOptions(merge: true),
+          );
+        }
+      } else {
+        for (int i = 0; i < allDeletes.length; i += chunkSize) {
+          final end = (i + chunkSize < allDeletes.length)
+              ? i + chunkSize
+              : allDeletes.length;
+          final isLastChunk = end == allDeletes.length;
+          final batch = db.batch();
+          for (final ref in allDeletes.sublist(i, end)) {
+            batch.delete(ref);
+          }
+          if (isLastChunk && callerUid.trim().isNotEmpty) {
+            batch.set(
+              db.collection('users').doc(callerUid.trim()),
+              {'groupIds': FieldValue.arrayRemove([resolvedGid])},
+              SetOptions(merge: true),
+            );
+          }
+          await batch.commit();
+        }
+      }
+
       if (data != null) {
         final track = StudyGroup.normalizeTrackTag(data['trackTag'] as String?);
         await _removeDirectoryEntry(db, resolvedGid, track);
       }
-      GroupsRemoteConfig.instance.recordWrite('groups_delete', 3);
+      GroupsRemoteConfig.instance.recordWrite('groups_delete', allDeletes.length + 1);
     } catch (e) {
       _handleFirestoreError(e);
       rethrow;
@@ -798,7 +835,7 @@ class GroupsRepository implements IGroupsRepository {
     Object? lastError;
     int successCount = 0;
 
-    for (final gid in cleanIds.take(15)) {
+    for (final gid in cleanIds.take(20)) {
       try {
         final snap = await db.collection('groups').doc(gid).get();
         GroupsRemoteConfig.instance.recordRead('groups_list', 1);

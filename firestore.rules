@@ -361,27 +361,37 @@ service cloud.firestore {
              exists(/databases/$(database)/documents/groups/$(addedList[0])/join_requests/$(targetUid));
     }
 
+    function isValidUserGroupIds(data) {
+      return !('groupIds' in data) ||
+             (data.groupIds is list && data.groupIds.size() <= 15);
+    }
+
     // 1. User private data: users/{uid} and all nested subcollections
     match /users/{uid} {
-      allow read, create, delete: if isOwner(uid);
+      allow read, delete: if isOwner(uid);
 
-      allow update: if isOwner(uid) || (
-        isAuthenticated() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupIds']) &&
-        request.resource.data.groupIds is list &&
-        (!('groupIds' in resource.data) || (
-          resource.data.groupIds is list &&
-          request.resource.data.groupIds.hasAll(resource.data.groupIds) &&
-          request.resource.data.groupIds.size() == resource.data.groupIds.size() + 1 &&
-          isAdminAcceptingJoinRequest(uid, request.resource.data.groupIds.removeAll(resource.data.groupIds))
-        )) &&
-        (('groupIds' in resource.data) || (
-          request.resource.data.groupIds.size() == 1 &&
-          isAdminAcceptingJoinRequest(uid, request.resource.data.groupIds)
-        ))
+      allow create: if isOwner(uid) &&
+                       isValidUserGroupIds(request.resource.data);
+
+      allow update: if isValidUserGroupIds(request.resource.data) && (
+        isOwner(uid) || (
+          isAuthenticated() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupIds']) &&
+          request.resource.data.groupIds is list &&
+          (!('groupIds' in resource.data) || (
+            resource.data.groupIds is list &&
+            request.resource.data.groupIds.hasAll(resource.data.groupIds) &&
+            request.resource.data.groupIds.size() == resource.data.groupIds.size() + 1 &&
+            isAdminAcceptingJoinRequest(uid, request.resource.data.groupIds.removeAll(resource.data.groupIds))
+          )) &&
+          (('groupIds' in resource.data) || (
+            request.resource.data.groupIds.size() == 1 &&
+            isAdminAcceptingJoinRequest(uid, request.resource.data.groupIds)
+          ))
+        )
       );
 
-      match /{document=**} {
+      match /{subcollection}/{document=**} {
         allow read, write: if isOwner(uid);
       }
     }
@@ -541,6 +551,9 @@ service cloud.firestore {
                               )
                             ))
                          );
+
+        allow delete: if isAuthenticated() &&
+                         get(/databases/$(database)/documents/groups/$(gid)).data.ownerUid == request.auth.uid;
       }
 
       // 3c. Group join requests for invite-only groups
@@ -592,7 +605,10 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isAuthenticated() &&
-                       resource.data.ownerUid == request.auth.uid;
+                       (resource.data.ownerUid == request.auth.uid ||
+                        ('gid' in resource.data &&
+                         resource.data.gid is string &&
+                         get(/databases/$(database)/documents/groups/$(resource.data.gid)).data.ownerUid == request.auth.uid));
     }
 
     // 4. Group invite codes
@@ -609,7 +625,10 @@ service cloud.firestore {
                        request.resource.data.ownerUid == request.auth.uid;
 
       allow delete: if isAuthenticated() &&
-                       resource.data.ownerUid == request.auth.uid;
+                       (resource.data.ownerUid == request.auth.uid ||
+                        ('gid' in resource.data &&
+                         resource.data.gid is string &&
+                         get(/databases/$(database)/documents/groups/$(resource.data.gid)).data.ownerUid == request.auth.uid));
     }
 
     // 5. Public group directory shards

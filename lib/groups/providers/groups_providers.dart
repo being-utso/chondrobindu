@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/user_profile_provider.dart';
+import '../config/groups_remote_config.dart';
 import '../models/study_group_models.dart';
 import '../repositories/groups_repository.dart';
 import '../repositories/i_groups_repository.dart';
@@ -70,11 +71,15 @@ final myGroupsProvider = FutureProvider<List<StudyGroup>>((ref) async {
 final broadcastGroupIdsProvider = StateProvider<Set<String>?>((ref) => null);
 
 /// Helper resolving which group IDs the timer should broadcast to.
+/// Capped at [GroupsRemoteConfig.maxActiveBroadcastGroups] (5) to protect Spark quota.
 final activeBroadcastGroupIdsProvider = Provider<List<String>>((ref) {
   final profile = ref.watch(userProfileProvider);
   final selected = ref.watch(broadcastGroupIdsProvider);
-  if (selected == null) return profile.groupIds;
-  return profile.groupIds.where((id) => selected.contains(id)).toList();
+  final maxBroadcasts = GroupsRemoteConfig.instance.maxActiveBroadcastGroups;
+  final list = selected == null
+      ? profile.groupIds
+      : profile.groupIds.where((id) => selected.contains(id)).toList();
+  return list.take(maxBroadcasts).toList();
 });
 
 /// Currently visible group in the Groups screen (controls single live listener).

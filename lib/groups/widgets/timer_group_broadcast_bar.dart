@@ -38,6 +38,9 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
 
     final colors = AppColors.of(context);
     final selectedSet = ref.watch(broadcastGroupIdsProvider);
+    final maxBroadcasts = GroupsRemoteConfig.instance.maxActiveBroadcastGroups;
+    final effectiveSelected = selectedSet ??
+        groups.take(maxBroadcasts).map((e) => e.gid).toSet();
     final now = DateTime.now();
     final livePeers = liveCached
         .where((m) => m.uid != profile.uid && m.isCurrentlyLive(now))
@@ -69,7 +72,9 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
                     Icon(Icons.sensors_rounded, size: 15, color: colors.secondary),
                     const SizedBox(width: 6),
                     Text(
-                      'Broadcast to:',
+                      groups.length > maxBroadcasts
+                          ? 'Broadcast to (${activeIds.length}/$maxBroadcasts):'
+                          : 'Broadcast to:',
                       style: GoogleFonts.plusJakartaSans(
                         color: colors.textMuted,
                         fontSize: 11.5,
@@ -79,7 +84,7 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
                   ],
                 ),
                 ...groups.map((g) {
-                  final isOn = selectedSet == null || selectedSet.contains(g.gid);
+                  final isOn = effectiveSelected.contains(g.gid);
                   return FilterChip(
                     label: Text(
                       g.name,
@@ -98,10 +103,19 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
                       color: isOn ? colors.primary.withValues(alpha: 0.5) : colors.surfaceBorder,
                     ),
                     onSelected: (val) {
-                      final next = Set<String>.from(
-                        selectedSet ?? groups.map((e) => e.gid),
-                      );
+                      final next = Set<String>.from(effectiveSelected);
                       if (val) {
+                        if (next.length >= maxBroadcasts) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'You can broadcast to at most $maxBroadcasts groups at once.',
+                              ),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                          return;
+                        }
                         next.add(g.gid);
                       } else {
                         next.remove(g.gid);

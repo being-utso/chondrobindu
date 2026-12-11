@@ -80,7 +80,7 @@ class PresencePublisher {
         ? subjectLabel.trim().substring(0, 40)
         : subjectLabel.trim();
 
-    for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+    for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxActiveBroadcastGroups)) {
       try {
         await db.collection('groups').doc(gid).collection('live').doc('state').update({
           uid: {
@@ -169,7 +169,7 @@ class PresencePublisher {
     if (db == null) return;
     final safeName = displayName.trim().isEmpty ? 'Student' : displayName.trim();
 
-    for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+    for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxActiveBroadcastGroups)) {
       try {
         await db.collection('groups').doc(gid).collection('live').doc('state').update({
           uid: {
@@ -216,7 +216,7 @@ class PresencePublisher {
       final safeSub = subjectLabel.trim().length > 40
           ? subjectLabel.trim().substring(0, 40)
           : subjectLabel.trim();
-      for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+      for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxActiveBroadcastGroups)) {
         try {
           await db.collection('groups').doc(gid).collection('live').doc('state').update({
             '$uid.presence.sub': safeSub,
@@ -246,7 +246,7 @@ class PresencePublisher {
     final nextExp = DateTime.now()
         .toUtc()
         .add(Duration(hours: GroupsRemoteConfig.instance.stopwatchExpHours));
-    for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+    for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxActiveBroadcastGroups)) {
       try {
         await db.collection('groups').doc(gid).collection('live').doc('state').update({
           '$uid.presence.exp': Timestamp.fromDate(nextExp),
@@ -275,7 +275,7 @@ class PresencePublisher {
     _longPauseTimer = Timer(delay, () async {
       final db = _db;
       if (db == null) return;
-      for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+      for (final gid in broadcastGroupIds.take(GroupsRemoteConfig.instance.maxActiveBroadcastGroups)) {
         try {
           await db.collection('groups').doc(gid).collection('live').doc('state').update({
             '$uid.presence.run': false,
