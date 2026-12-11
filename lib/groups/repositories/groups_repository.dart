@@ -92,13 +92,16 @@ class GroupsRepository implements IGroupsRepository {
     if (GroupsRemoteConfig.instance.isCircuitBreakerTripped) {
       throw StateError('Groups temporarily in read-only mode due to quota.');
     }
-    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
-      throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
-    }
     final db = _db;
     if (db == null) throw StateError('Firestore unavailable.');
 
     final resolvedUid = _resolveUid(uid);
+    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+      final pruned = await fetchAndPruneMyGroups(uid: resolvedUid, groupIds: currentGroupIds);
+      if (pruned.active.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+        throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
+      }
+    }
     final safeName = _requireNonEmpty(name, 'group name');
     final now = DateTime.now();
     final safeDisplay = displayName.trim().isEmpty ? 'Student' : displayName.trim();
@@ -218,11 +221,16 @@ class GroupsRepository implements IGroupsRepository {
     if (GroupsRemoteConfig.instance.isCircuitBreakerTripped) {
       throw StateError('Groups temporarily in read-only mode due to quota.');
     }
-    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
-      throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
-    }
     final db = _db;
     if (db == null) throw StateError('Firestore unavailable.');
+
+    final resolvedUid = _resolveUid(uid);
+    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+      final pruned = await fetchAndPruneMyGroups(uid: resolvedUid, groupIds: currentGroupIds);
+      if (pruned.active.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+        throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
+      }
+    }
 
     final code = rawCode.trim().toUpperCase();
     if (code.length < 4) throw ArgumentError('Invalid invite code.');
@@ -282,6 +290,12 @@ class GroupsRepository implements IGroupsRepository {
       throw StateError('This group is invite-only. Request to join or enter an invite code.');
     }
     if (currentGroupIds.contains(resolvedGid)) return group;
+    if (currentGroupIds.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+      final pruned = await fetchAndPruneMyGroups(uid: resolvedUid, groupIds: currentGroupIds);
+      if (pruned.active.length >= GroupsRemoteConfig.instance.maxGroupsPerUser) {
+        throw StateError('You can join at most ${GroupsRemoteConfig.instance.maxGroupsPerUser} groups.');
+      }
+    }
     if (group.memberCount >= group.cap) {
       throw StateError('Group is full (${group.cap}/${group.cap}).');
     }
@@ -523,6 +537,16 @@ class GroupsRepository implements IGroupsRepository {
         'deleted': true,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      final callerUid = _auth?.currentUser?.uid ??
+          (Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null) ??
+          (data?['ownerUid'] as String? ?? '');
+      if (callerUid.trim().isNotEmpty) {
+        batch.set(
+          db.collection('users').doc(callerUid.trim()),
+          {'groupIds': FieldValue.arrayRemove([resolvedGid])},
+          SetOptions(merge: true),
+        );
+      }
       if (data != null) {
         final name = (data['name'] as String? ?? '').trim();
         if (name.isNotEmpty) {
@@ -758,24 +782,36 @@ class GroupsRepository implements IGroupsRepository {
     return raw.whereType<String>().map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
   }
 
-  /// Fetches groups by ID using `get()` + Firestore local cache (no background listeners).
-  /// Rethrows if every requested group fetch fails so callers can surface the error state.
-  @override
-  Future<List<StudyGroup>> getMyGroups(List<String> groupIds) async {
+  /// Fetches active groups by ID and automatically prunes deleted/missing IDs
+  /// from `users/{uid}.groupIds` in a single `FieldValue.arrayRemove` write.
+  Future<({List<StudyGroup> active, List<String> staleIds})> fetchAndPruneMyGroups({
+    required String uid,
+    required List<String> groupIds,
+  }) async {
     final db = _db;
-    final cleanIds = groupIds.map((g) => g.trim()).where((g) => g.isNotEmpty).toList();
-    if (db == null || cleanIds.isEmpty) return const [];
-    final results = <StudyGroup>[];
+    final cleanIds = groupIds.map((g) => g.trim()).where((g) => g.isNotEmpty).toSet().toList();
+    if (db == null || cleanIds.isEmpty) {
+      return (active: const <StudyGroup>[], staleIds: const <String>[]);
+    }
+    final active = <StudyGroup>[];
+    final staleIds = <String>[];
     Object? lastError;
     int successCount = 0;
-    for (final gid in cleanIds.take(GroupsRemoteConfig.instance.maxGroupsPerUser)) {
+
+    for (final gid in cleanIds.take(15)) {
       try {
         final snap = await db.collection('groups').doc(gid).get();
         GroupsRemoteConfig.instance.recordRead('groups_list', 1);
         successCount++;
-        if (snap.exists && snap.data() != null) {
+        if (!snap.exists || snap.data() == null) {
+          staleIds.add(gid);
+        } else {
           final g = StudyGroup.fromMap(gid, snap.data()!);
-          if (!g.deleted) results.add(g);
+          if (g.deleted) {
+            staleIds.add(gid);
+          } else {
+            active.add(g);
+          }
         }
       } catch (e) {
         lastError = e;
@@ -783,10 +819,37 @@ class GroupsRepository implements IGroupsRepository {
         _handleFirestoreError(e);
       }
     }
+
     if (successCount == 0 && lastError != null) {
       throw lastError;
     }
-    return results;
+
+    final resolvedUid = uid.trim().isNotEmpty
+        ? uid.trim()
+        : (_auth?.currentUser?.uid ??
+            (Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null) ??
+            '');
+    if (staleIds.isNotEmpty && resolvedUid.isNotEmpty) {
+      try {
+        await db.collection('users').doc(resolvedUid).set(
+          {'groupIds': FieldValue.arrayRemove(staleIds)},
+          SetOptions(merge: true),
+        );
+        GroupsRemoteConfig.instance.recordWrite('groups_prune', 1);
+      } catch (e) {
+        debugPrint('[GROUPS] Failed to prune stale groupIds: $e');
+      }
+    }
+
+    return (active: active, staleIds: staleIds);
+  }
+
+  /// Fetches groups by ID using `get()` + Firestore local cache (no background listeners).
+  /// Rethrows if every requested group fetch fails so callers can surface the error state.
+  @override
+  Future<List<StudyGroup>> getMyGroups(List<String> groupIds) async {
+    final res = await fetchAndPruneMyGroups(uid: '', groupIds: groupIds);
+    return res.active;
   }
 
   /// Fetches caller's personal stats summary (`users/{uid}/stats/summary`).

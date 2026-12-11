@@ -131,6 +131,7 @@ class _CreateGroupDialogState extends ConsumerState<CreateGroupDialog> {
                   Expanded(
                     child: DropdownButtonFormField<GroupVisibility>(
                       initialValue: _visibility,
+                      isExpanded: true,
                       dropdownColor: colors.surface,
                       decoration: InputDecoration(
                         labelText: 'Visibility',
@@ -156,6 +157,7 @@ class _CreateGroupDialogState extends ConsumerState<CreateGroupDialog> {
                   Expanded(
                     child: DropdownButtonFormField<int>(
                       initialValue: _cap,
+                      isExpanded: true,
                       dropdownColor: colors.surface,
                       decoration: InputDecoration(
                         labelText: 'Member Cap',

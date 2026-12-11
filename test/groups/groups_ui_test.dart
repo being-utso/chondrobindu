@@ -4,6 +4,7 @@ import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/providers/groups_providers.dart';
 import 'package:chondrobindu/groups/repositories/mock_groups_repository.dart';
 import 'package:chondrobindu/groups/utils/study_clock.dart';
+import 'package:chondrobindu/groups/widgets/create_join_group_dialogs.dart';
 import 'package:chondrobindu/groups/widgets/groups_banners.dart';
 import 'package:chondrobindu/groups/widgets/groups_home_screen.dart';
 import 'package:chondrobindu/groups/widgets/groups_mobile_sheet.dart';
@@ -17,7 +18,9 @@ import 'package:chondrobindu/providers/nav_provider.dart';
 import 'package:chondrobindu/providers/user_profile_provider.dart';
 import 'package:chondrobindu/screens/insights_screen.dart';
 import 'package:chondrobindu/services/exam_service.dart';
+import 'package:chondrobindu/widgets/desktop_nav_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -543,6 +546,66 @@ void main() {
       expect(find.text('INVITE ONLY'), findsWidgets);
       expect(find.text('Locked'), findsWidgets);
       expect(find.text('Request to Join'), findsOneWidget);
+    });
+
+    testWidgets('typing "g" inside CreateGroupDialog name field inserts "g" and does NOT open slide-over panel',
+        (tester) async {
+      GroupsRemoteConfig.instance.groupsEnabled = true;
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const profile = UserProfile(
+        uid: 'u_rafi',
+        displayName: 'Rafi A.',
+        isLoaded: true,
+        isUniversityStudent: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(profile)),
+            upcomingAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
+            allAssessmentsStreamProvider.overrideWith((ref) => Stream.value([])),
+            weeklyRoutineStreamProvider.overrideWith((ref) => Stream.value([])),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Scaffold(
+              appBar: const DesktopNavBar(),
+              body: Builder(
+                builder: (ctx) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showDialog<void>(
+                      context: ctx,
+                      builder: (_) => const CreateGroupDialog(),
+                    ),
+                    child: const Text('Open Create'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Open Create'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create Study Group'), findsOneWidget);
+
+      final nameField = find.byType(TextField).first;
+      await tester.tap(nameField);
+      await tester.pump();
+      await tester.enterText(nameField, 'group');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyG);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyG);
+      await tester.pump();
+
+      expect(find.text('group'), findsOneWidget);
+      expect(find.byType(GroupsSlideOverPanel), findsNothing);
     });
   });
 }

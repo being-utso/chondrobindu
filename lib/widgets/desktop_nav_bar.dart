@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/theme/app_colors.dart';
 import '../groups/config/groups_remote_config.dart';
+import '../groups/providers/groups_providers.dart';
 import '../groups/widgets/groups_nav_button.dart';
 import '../groups/widgets/groups_slide_over_panel.dart';
 import '../models/assessment_model.dart';
@@ -61,6 +62,33 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
     super.dispose();
   }
 
+  bool _isTextInputFocused() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText || ctx.widget is TextField) return true;
+    bool found = false;
+    ctx.visitAncestorElements((el) {
+      if (el.widget is EditableText || el.widget is TextField) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    if (found) return true;
+    void visitChildren(Element el) {
+      if (found) return;
+      if (el.widget is EditableText) {
+        found = true;
+        return;
+      }
+      el.visitChildren(visitChildren);
+    }
+    if (ctx is Element) {
+      ctx.visitChildren(visitChildren);
+    }
+    return found;
+  }
+
   bool _handleGlobalKey(KeyEvent event) {
     if (!mounted) return false;
     if (event is KeyDownEvent &&
@@ -77,13 +105,15 @@ class _DesktopNavBarState extends ConsumerState<DesktopNavBar> {
         !HardwareKeyboard.instance.isMetaPressed &&
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
-        !_isSearchDialogOpen) {
-      final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
-      if (focusedWidget is! EditableText) {
-        SafeHaptics.selectionClick();
-        GroupsSlideOverPanel.show(context);
-        return true;
-      }
+        !HardwareKeyboard.instance.isShiftPressed &&
+        !_isSearchDialogOpen &&
+        !ref.read(groupsWorkspaceActiveProvider) &&
+        !ref.read(groupsPanelOpenProvider) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        !_isTextInputFocused()) {
+      SafeHaptics.selectionClick();
+      GroupsSlideOverPanel.show(context);
+      return true;
     }
     return false;
   }

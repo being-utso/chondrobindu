@@ -43,21 +43,23 @@ final myGroupsProvider = FutureProvider<List<StudyGroup>>((ref) async {
     return repo.getMyGroups(profile.groupIds);
   }
   if (repo is GroupsRepository) {
+    final authUid = Firebase.apps.isNotEmpty ? (FirebaseAuth.instance.currentUser?.uid ?? '') : '';
+    final uid = profile.uid.isNotEmpty ? profile.uid : authUid;
     var ids = profile.groupIds;
-    if (ids.isEmpty && !ref.read(_didVerifyUserGroupIdsProvider)) {
-      final authUid = Firebase.apps.isNotEmpty ? (FirebaseAuth.instance.currentUser?.uid ?? '') : '';
-      final uid = profile.uid.isNotEmpty ? profile.uid : authUid;
-      if (uid.isNotEmpty) {
-        ref.read(_didVerifyUserGroupIdsProvider.notifier).state = true;
-        final fetched = await repo.fetchUserGroupIdsOnce(uid);
-        if (fetched.isNotEmpty) {
-          ids = fetched;
-          ref.read(userProfileProvider.notifier).setGroupIds(fetched);
-        }
+    if (ids.isEmpty && !ref.read(_didVerifyUserGroupIdsProvider) && uid.isNotEmpty) {
+      ref.read(_didVerifyUserGroupIdsProvider.notifier).state = true;
+      final fetched = await repo.fetchUserGroupIdsOnce(uid);
+      if (fetched.isNotEmpty) {
+        ids = fetched;
+        ref.read(userProfileProvider.notifier).setGroupIds(fetched);
       }
     }
     if (ids.isEmpty) return const [];
-    return repo.getMyGroups(ids);
+    final res = await repo.fetchAndPruneMyGroups(uid: uid, groupIds: ids);
+    if (res.staleIds.isNotEmpty) {
+      ref.read(userProfileProvider.notifier).setGroupIds(res.active.map((g) => g.gid).toList());
+    }
+    return res.active;
   }
   if (!profile.isLoaded || profile.groupIds.isEmpty) return const [];
   return repo.getMyGroups(profile.groupIds);

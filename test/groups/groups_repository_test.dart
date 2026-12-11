@@ -21,6 +21,86 @@ class _RecordingFirestore extends Fake implements FirebaseFirestore {
   WriteBatch batch() => _RecordingWriteBatch(this);
 }
 
+class _PruningFirestore extends Fake implements FirebaseFirestore {
+  _PruningFirestore(this.groupDocs);
+  final Map<String, Map<String, dynamic>?> groupDocs;
+  final List<String> batchSetPaths = [];
+  final List<Map<String, dynamic>> userSetPayloads = [];
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _PruningCollection(collectionPath, this);
+  }
+
+  @override
+  WriteBatch batch() => _PruningWriteBatch(this);
+}
+
+class _PruningCollection extends Fake implements CollectionReference<Map<String, dynamic>> {
+  _PruningCollection(this.path, this.db);
+  @override
+  final String path;
+  final _PruningFirestore db;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? docPath]) {
+    final resolved = docPath ?? 'new_group_1';
+    return _PruningDocRef(resolved, '$path/$resolved', db);
+  }
+}
+
+class _PruningDocRef extends Fake implements DocumentReference<Map<String, dynamic>> {
+  _PruningDocRef(this.id, this.path, this.db);
+  @override
+  final String id;
+  @override
+  final String path;
+  final _PruningFirestore db;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    return _PruningCollection('$path/$collectionPath', db);
+  }
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
+    return _FakeDocSnap(id, db.groupDocs[id]);
+  }
+
+  @override
+  Future<void> set(Map<String, dynamic> data, [SetOptions? options]) async {
+    if (path.startsWith('users/')) {
+      db.userSetPayloads.add(data);
+    }
+  }
+}
+
+class _FakeDocSnap extends Fake implements DocumentSnapshot<Map<String, dynamic>> {
+  _FakeDocSnap(this.id, this._data);
+  @override
+  final String id;
+  final Map<String, dynamic>? _data;
+
+  @override
+  bool get exists => _data != null;
+
+  @override
+  Map<String, dynamic>? data() => _data;
+}
+
+class _PruningWriteBatch extends Fake implements WriteBatch {
+  _PruningWriteBatch(this.db);
+  final _PruningFirestore db;
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    db.batchSetPaths.add(document.path);
+  }
+
+  @override
+  Future<void> commit() async {}
+}
+
 class _RecordingCollection extends Fake implements CollectionReference<Map<String, dynamic>> {
   _RecordingCollection(this.path, this.db);
 
@@ -235,6 +315,51 @@ void main() {
         ),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test('deleted/missing groupIds are pruned and do not block creating a new group', () async {
+      final db = _PruningFirestore({
+        'g_active_1': {
+          'name': 'Active 1',
+          'ownerUid': 'u1',
+          'visibility': 'invite',
+          'cap': 30,
+          'memberCount': 1,
+          'deleted': false,
+          'rev': 1,
+        },
+        'g_active_2': {
+          'name': 'Active 2',
+          'ownerUid': 'u1',
+          'visibility': 'invite',
+          'cap': 30,
+          'memberCount': 1,
+          'deleted': false,
+          'rev': 1,
+        },
+        'g_deleted_1': {
+          'name': 'Deleted 1',
+          'ownerUid': 'u1',
+          'visibility': 'invite',
+          'cap': 30,
+          'memberCount': 1,
+          'deleted': true,
+          'rev': 1,
+        },
+        // g_missing_1 and g_missing_2 are null (missing)
+      });
+      final repo = GroupsRepository(firestore: db, auth: _FakeAuth(_FakeUser('u1')));
+
+      final created = await repo.createGroup(
+        uid: 'u1',
+        displayName: 'Utso',
+        name: 'Fresh Group',
+        currentGroupIds: ['g_active_1', 'g_active_2', 'g_deleted_1', 'g_missing_1', 'g_missing_2'],
+      );
+
+      expect(created.name, 'Fresh Group');
+      expect(db.userSetPayloads, hasLength(1));
+      expect(db.batchSetPaths, contains('groups/new_group_1'));
     });
   });
 }
