@@ -19,6 +19,9 @@ import '../services/timer_service.dart' show deduplicateSessions;
 import '../theme/app_theme.dart';
 import '../utils/safe_haptics.dart';
 import '../widgets/cgpa_forecaster_workspace.dart';
+import '../groups/config/groups_remote_config.dart';
+import '../groups/providers/groups_providers.dart';
+import '../groups/widgets/insights_groups_tab.dart';
 import 'journal_screen.dart' show holidaySettingsStreamProvider;
 
 /// Period selector for analytics and study sessions
@@ -1327,6 +1330,9 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                   _buildDesktopPerformanceLedger(colors),
                 ] else if (effectiveCategoryTab == 'CGPA Forecaster') ...[
                   _buildDesktopCgpaForecasterWorkspace(colors, isDesktop: true),
+                ] else if (effectiveCategoryTab == 'Groups' &&
+                    GroupsRemoteConfig.instance.groupsEnabled) ...[
+                  const InsightsGroupsTab(isDesktop: true),
                 ] else ...[
                   // Default 'Overview'
                   _buildDesktopTopKpis(colors, sessions, profile, recentSessions),
@@ -1521,10 +1527,21 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 
   Widget _buildDesktopAnalyticsSubNav(ChondrobinduThemeColors colors, bool isUni) {
+    if (ref.watch(insightsShowGroupsProvider) &&
+        GroupsRemoteConfig.instance.groupsEnabled &&
+        _desktopCategoryTab != 'Groups') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _desktopCategoryTab = 'Groups');
+          ref.read(insightsShowGroupsProvider.notifier).state = false;
+        }
+      });
+    }
     final categories = [
       ...(isUni
           ? ['Overview', 'Time', 'Subjects', 'CGPA Forecaster']
           : ['Overview', 'Time', 'Subjects', 'Performance']),
+      if (GroupsRemoteConfig.instance.groupsEnabled) 'Groups',
     ];
     final periods = [
       (InsightPeriod.day, 'Day'),
@@ -1735,7 +1752,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         );
 
         final showPeriodControls =
-            _desktopCategoryTab != 'CGPA Forecaster';
+            _desktopCategoryTab != 'CGPA Forecaster' &&
+            _desktopCategoryTab != 'Groups';
 
         if (isNarrow) {
           return Column(
@@ -3392,7 +3410,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
               _buildMobileSubNav(colors, isUni),
 
-              if (effectiveCategoryTab != 'CGPA Forecaster') ...[
+              if (effectiveCategoryTab != 'CGPA Forecaster' &&
+                  effectiveCategoryTab != 'Groups') ...[
                 const SizedBox(height: 12),
                 _buildMobilePeriodSelectorAndStepper(colors, isUni),
               ],
@@ -3417,6 +3436,9 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                 _buildDesktopPerformanceLedger(colors),
               ] else if (effectiveCategoryTab == 'CGPA Forecaster') ...[
                 _buildDesktopCgpaForecasterWorkspace(colors, isDesktop: false),
+              ] else if (effectiveCategoryTab == 'Groups' &&
+                  GroupsRemoteConfig.instance.groupsEnabled) ...[
+                const InsightsGroupsTab(isDesktop: false),
               ] else ...[
                 // Default 'Overview'
                 _buildMobileTopKpis(colors, sessions, profile),
@@ -3535,10 +3557,21 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 
   Widget _buildMobileSubNav(ChondrobinduThemeColors colors, bool isUni) {
+    if (ref.watch(insightsShowGroupsProvider) &&
+        GroupsRemoteConfig.instance.groupsEnabled &&
+        _desktopCategoryTab != 'Groups') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _desktopCategoryTab = 'Groups');
+          ref.read(insightsShowGroupsProvider.notifier).state = false;
+        }
+      });
+    }
     final categories = [
       ...(isUni
           ? ['Overview', 'Time', 'Subjects', 'CGPA Forecaster']
           : ['Overview', 'Time', 'Subjects', 'Performance']),
+      if (GroupsRemoteConfig.instance.groupsEnabled) 'Groups',
     ];
 
     return SingleChildScrollView(

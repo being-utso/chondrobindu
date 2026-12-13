@@ -159,6 +159,33 @@ final cachedTopGroupLiveMembersProvider = FutureProvider<List<LiveMemberState>>(
   return ref.read(groupsRepositoryProvider).getGroupLiveSnapshotOnce(groups.first.gid);
 });
 
+/// Cached live snapshots for up to 3 joined groups on Home (get() only, zero live listeners).
+final cachedTopGroupsSnapshotsProvider =
+    FutureProvider<Map<String, List<LiveMemberState>>>((ref) async {
+  final groups = ref.watch(resolvedMyGroupsProvider);
+  if (groups.isEmpty) return const {};
+  final repo = ref.read(groupsRepositoryProvider);
+  final target = groups.take(3).toList();
+  final entries = await Future.wait(
+    target.map((g) async {
+      try {
+        final members = await repo.getGroupLiveSnapshotOnce(g.gid);
+        return MapEntry(g.gid, members);
+      } catch (_) {
+        return MapEntry(g.gid, const <LiveMemberState>[]);
+      }
+    }),
+  );
+  return Map<String, List<LiveMemberState>>.fromEntries(entries);
+});
+
+/// Cached single-group snapshot for Insights -> Groups (1 get() read, zero background listeners).
+final insightsGroupSnapshotProvider =
+    FutureProvider.autoDispose.family<List<LiveMemberState>, String>((ref, gid) async {
+  if (gid.isEmpty) return const [];
+  return ref.read(groupsRepositoryProvider).getGroupLiveSnapshotOnce(gid);
+});
+
 /// Cached personal stats summary (`users/{uid}/stats/summary`).
 final personalStatsSummaryProvider = FutureProvider<PersonalStatsSummary>((ref) async {
   final profile = ref.watch(userProfileProvider);

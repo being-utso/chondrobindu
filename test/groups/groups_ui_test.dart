@@ -226,6 +226,7 @@ void main() {
             liveUserProfileProvider.overrideWith((ref) => Stream.value(profile)),
             myGroupsProvider.overrideWith((ref) async => [testGroup]),
             cachedTopGroupLiveMembersProvider.overrideWith((ref) async => liveMembers),
+            cachedTopGroupsSnapshotsProvider.overrideWith((ref) async => {testGroup.gid: liveMembers}),
             personalStatsSummaryProvider.overrideWith(
               (ref) async => PersonalStatsSummary(d: 1800, dk: dk, w: 3600, wk: wk, m: 7200, mk: mk, s: 5, ls: dk),
             ),
@@ -291,6 +292,7 @@ void main() {
             userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(emptyProfile)),
             myGroupsProvider.overrideWith((ref) async => []),
             cachedTopGroupLiveMembersProvider.overrideWith((ref) async => []),
+            cachedTopGroupsSnapshotsProvider.overrideWith((ref) async => const {}),
             personalStatsSummaryProvider.overrideWith((ref) async => const PersonalStatsSummary()),
           ],
           child: MaterialApp(
@@ -317,6 +319,7 @@ void main() {
             userProfileProvider.overrideWith((ref) => _FakeProfileNotifier(activeProfile)),
             myGroupsProvider.overrideWith((ref) async => [testGroup]),
             cachedTopGroupLiveMembersProvider.overrideWith((ref) async => liveMembers),
+            cachedTopGroupsSnapshotsProvider.overrideWith((ref) async => {testGroup.gid: liveMembers}),
             personalStatsSummaryProvider.overrideWith(
               (ref) async => PersonalStatsSummary(d: 1800, dk: dk, w: 3600, wk: wk, m: 7200, mk: mk, s: 5, ls: dk),
             ),
