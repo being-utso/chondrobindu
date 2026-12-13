@@ -135,7 +135,7 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
         GroupsRemoteConfig.instance.isCircuitBreakerTripped || mode == MockGroupsMode.limited;
     final blocked = ref.watch(blockedGroupUserIdsProvider);
     final summary = ref.watch(personalStatsSummaryProvider).valueOrNull ?? const PersonalStatsSummary();
-    final groups = groupsAsync.valueOrNull ?? const <StudyGroup>[];
+    final groups = ref.watch(resolvedMyGroupsProvider);
 
     String? activeGid = ref.watch(activeGroupIdProvider);
     if (groups.isNotEmpty && (activeGid == null || !groups.any((g) => g.gid == activeGid))) {
@@ -169,8 +169,8 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
           constraints: const BoxConstraints(maxWidth: 1380),
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: groupsAsync.isLoading
-                ? const SingleChildScrollView(child: GroupsLoadingSkeleton(count: 6))
+            child: (groupsAsync.isLoading && !groupsAsync.hasValue && groups.isEmpty)
+                ? const SingleChildScrollView(child: GroupsWorkspaceSkeleton())
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -218,10 +218,10 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
                                             userTrackTag: profile.streamTrackTag,
                                             currentGroupIds: profile.groupIds,
                                           );
+                                      applyOptimisticGroupAdded(ref, joined);
                                       ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
                                       ref.read(activeGroupIdProvider.notifier).state = joined.gid;
                                       setState(() => _showDiscover = false);
-                                      ref.invalidate(myGroupsProvider);
                                     } catch (e) {
                                       if (!context.mounted) return;
                                       ScaffoldMessenger.of(context).showSnackBar(
@@ -622,13 +622,13 @@ class _GroupsWorkspaceScreenState extends ConsumerState<GroupsWorkspaceScreen>
             },
             onLeaveGroup: () async {
               await ref.read(groupsRepositoryProvider).leaveGroup(gid: group.gid, uid: currentUid);
+              applyOptimisticGroupRemoved(ref, group.gid);
               ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
-              ref.invalidate(myGroupsProvider);
             },
             onDeleteGroup: () async {
               await ref.read(groupsRepositoryProvider).softDeleteGroup(gid: group.gid);
+              applyOptimisticGroupRemoved(ref, group.gid);
               ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
-              ref.invalidate(myGroupsProvider);
             },
           )
         else if (isAdmin)

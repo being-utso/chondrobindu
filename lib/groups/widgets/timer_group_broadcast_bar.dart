@@ -38,9 +38,8 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
 
     final colors = AppColors.of(context);
     final selectedSet = ref.watch(broadcastGroupIdsProvider);
-    final maxBroadcasts = GroupsRemoteConfig.instance.maxActiveBroadcastGroups;
-    final effectiveSelected = selectedSet ??
-        groups.take(maxBroadcasts).map((e) => e.gid).toSet();
+    final effectiveSelected =
+        selectedSet ?? groups.map((e) => e.gid).toSet();
     final now = DateTime.now();
     final livePeers = liveCached
         .where((m) => m.uid != profile.uid && m.isCurrentlyLive(now))
@@ -72,8 +71,8 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
                     Icon(Icons.sensors_rounded, size: 15, color: colors.secondary),
                     const SizedBox(width: 6),
                     Text(
-                      groups.length > maxBroadcasts
-                          ? 'Broadcast to (${activeIds.length}/$maxBroadcasts):'
+                      groups.length > 5
+                          ? 'Broadcast to (${activeIds.length}):'
                           : 'Broadcast to:',
                       style: GoogleFonts.plusJakartaSans(
                         color: colors.textMuted,
@@ -83,47 +82,48 @@ class TimerGroupBroadcastBar extends ConsumerWidget {
                     ),
                   ],
                 ),
-                ...groups.map((g) {
-                  final isOn = effectiveSelected.contains(g.gid);
-                  return FilterChip(
-                    label: Text(
-                      g.name,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: isOn ? colors.primary : colors.textMuted,
-                      ),
-                    ),
-                    selected: isOn,
-                    visualDensity: VisualDensity.compact,
-                    selectedColor: colors.primary.withValues(alpha: 0.16),
-                    backgroundColor: colors.recessed,
-                    checkmarkColor: colors.primary,
-                    side: BorderSide(
-                      color: isOn ? colors.primary.withValues(alpha: 0.5) : colors.surfaceBorder,
-                    ),
-                    onSelected: (val) {
-                      final next = Set<String>.from(effectiveSelected);
-                      if (val) {
-                        if (next.length >= maxBroadcasts) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'You can broadcast to at most $maxBroadcasts groups at once.',
-                              ),
-                              duration: const Duration(seconds: 2),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 96),
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: groups.map((g) {
+                        final isOn = effectiveSelected.contains(g.gid);
+                        return FilterChip(
+                          label: Text(
+                            g.name,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: isOn ? colors.primary : colors.textMuted,
                             ),
-                          );
-                          return;
-                        }
-                        next.add(g.gid);
-                      } else {
-                        next.remove(g.gid);
-                      }
-                      ref.read(broadcastGroupIdsProvider.notifier).state = next;
-                    },
-                  );
-                }),
+                          ),
+                          selected: isOn,
+                          visualDensity: VisualDensity.compact,
+                          selectedColor: colors.primary.withValues(alpha: 0.16),
+                          backgroundColor: colors.recessed,
+                          checkmarkColor: colors.primary,
+                          side: BorderSide(
+                            color: isOn
+                                ? colors.primary.withValues(alpha: 0.5)
+                                : colors.surfaceBorder,
+                          ),
+                          onSelected: (val) {
+                            final next = Set<String>.from(effectiveSelected);
+                            if (val) {
+                              next.add(g.gid);
+                            } else {
+                              next.remove(g.gid);
+                            }
+                            ref.read(broadcastGroupIdsProvider.notifier).state =
+                                next;
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
               ],
             ),
             if (livePeers.isNotEmpty)

@@ -66,12 +66,55 @@ final myGroupsProvider = FutureProvider<List<StudyGroup>>((ref) async {
   return repo.getMyGroups(profile.groupIds);
 });
 
+/// Optimistic in-memory overrides so create/join/delete reflect immediately
+/// without waiting for a full reload or flashing a loading skeleton.
+final optimisticAddedGroupsProvider = StateProvider<Map<String, StudyGroup>>((ref) => const {});
+final optimisticRemovedGroupIdsProvider = StateProvider<Set<String>>((ref) => const {});
+
+void applyOptimisticGroupAdded(WidgetRef ref, StudyGroup group) {
+  final removed = Set<String>.from(ref.read(optimisticRemovedGroupIdsProvider))
+    ..remove(group.gid);
+  ref.read(optimisticRemovedGroupIdsProvider.notifier).state = removed;
+  final added = Map<String, StudyGroup>.from(ref.read(optimisticAddedGroupsProvider));
+  added[group.gid] = group;
+  ref.read(optimisticAddedGroupsProvider.notifier).state = added;
+}
+
+void applyOptimisticGroupRemoved(WidgetRef ref, String gid) {
+  final added = Map<String, StudyGroup>.from(ref.read(optimisticAddedGroupsProvider))
+    ..remove(gid);
+  ref.read(optimisticAddedGroupsProvider.notifier).state = added;
+  final removed = Set<String>.from(ref.read(optimisticRemovedGroupIdsProvider))
+    ..add(gid);
+  ref.read(optimisticRemovedGroupIdsProvider.notifier).state = removed;
+}
+
+/// Synchronously merges [myGroupsProvider] with optimistic in-memory adds/removals.
+final resolvedMyGroupsProvider = Provider<List<StudyGroup>>((ref) {
+  final base = ref.watch(myGroupsProvider).valueOrNull ?? const <StudyGroup>[];
+  final added = ref.watch(optimisticAddedGroupsProvider);
+  final removed = ref.watch(optimisticRemovedGroupIdsProvider);
+  final result = <StudyGroup>[];
+  final seen = <String>{};
+  for (final g in base) {
+    if (removed.contains(g.gid)) continue;
+    seen.add(g.gid);
+    result.add(added[g.gid] ?? g);
+  }
+  for (final g in added.values) {
+    if (!removed.contains(g.gid) && !seen.contains(g.gid)) {
+      result.add(g);
+    }
+  }
+  return result;
+});
+
 /// Group IDs currently toggled ON for live broadcasting from the Timer screen.
 /// Defaults to all joined groups when null.
 final broadcastGroupIdsProvider = StateProvider<Set<String>?>((ref) => null);
 
 /// Helper resolving which group IDs the timer should broadcast to.
-/// Capped at [GroupsRemoteConfig.maxActiveBroadcastGroups] (5) to protect Spark quota.
+/// Defaults up to [GroupsRemoteConfig.maxActiveBroadcastGroups] (15).
 final activeBroadcastGroupIdsProvider = Provider<List<String>>((ref) {
   final profile = ref.watch(userProfileProvider);
   final selected = ref.watch(broadcastGroupIdsProvider);

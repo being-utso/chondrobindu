@@ -835,25 +835,37 @@ class GroupsRepository implements IGroupsRepository {
     Object? lastError;
     int successCount = 0;
 
-    for (final gid in cleanIds.take(20)) {
-      try {
-        final snap = await db.collection('groups').doc(gid).get();
-        GroupsRemoteConfig.instance.recordRead('groups_list', 1);
-        successCount++;
-        if (!snap.exists || snap.data() == null) {
-          staleIds.add(gid);
-        } else {
-          final g = StudyGroup.fromMap(gid, snap.data()!);
-          if (g.deleted) {
-            staleIds.add(gid);
-          } else {
-            active.add(g);
-          }
+    final targetIds = cleanIds.take(20).toList();
+    final results = await Future.wait(
+      targetIds.map((gid) async {
+        try {
+          final snap = await db.collection('groups').doc(gid).get();
+          GroupsRemoteConfig.instance.recordRead('groups_list', 1);
+          return (gid: gid, snap: snap, error: null as Object?);
+        } catch (e) {
+          debugPrint('[GROUPS] Failed to load group $gid: $e');
+          _handleFirestoreError(e);
+          return (gid: gid, snap: null as DocumentSnapshot<Map<String, dynamic>>?, error: e);
         }
-      } catch (e) {
-        lastError = e;
-        debugPrint('[GROUPS] Failed to load group $gid: $e');
-        _handleFirestoreError(e);
+      }),
+    );
+
+    for (final res in results) {
+      if (res.error != null) {
+        lastError = res.error;
+        continue;
+      }
+      final snap = res.snap!;
+      successCount++;
+      if (!snap.exists || snap.data() == null) {
+        staleIds.add(res.gid);
+      } else {
+        final g = StudyGroup.fromMap(res.gid, snap.data()!);
+        if (g.deleted) {
+          staleIds.add(res.gid);
+        } else {
+          active.add(g);
+        }
       }
     }
 

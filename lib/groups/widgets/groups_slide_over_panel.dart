@@ -107,7 +107,7 @@ class _GroupsSlideOverPanelState extends ConsumerState<GroupsSlideOverPanel> {
     final summary = ref.watch(personalStatsSummaryProvider).valueOrNull ?? const PersonalStatsSummary();
     final panelWidth = MediaQuery.of(context).size.width.clamp(340.0, 408.0);
 
-    final groups = groupsAsync.valueOrNull ?? const <StudyGroup>[];
+    final groups = ref.watch(resolvedMyGroupsProvider);
     String? activeGid = ref.watch(activeGroupIdProvider);
     if (groups.isNotEmpty && (activeGid == null || !groups.any((g) => g.gid == activeGid))) {
       activeGid = groups.first.gid;
@@ -196,7 +196,7 @@ class _GroupsSlideOverPanelState extends ConsumerState<GroupsSlideOverPanel> {
 
               // Body
               Expanded(
-                child: groupsAsync.isLoading
+                child: (groupsAsync.isLoading && !groupsAsync.hasValue && groups.isEmpty)
                     ? const SingleChildScrollView(
                         padding: EdgeInsets.all(16),
                         child: GroupsLoadingSkeleton(count: 4),
@@ -229,9 +229,9 @@ class _GroupsSlideOverPanelState extends ConsumerState<GroupsSlideOverPanel> {
                                       gid: item.gid,
                                       currentGroupIds: profile.groupIds,
                                     );
+                                applyOptimisticGroupAdded(ref, joined);
                                 ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
                                 ref.read(activeGroupIdProvider.notifier).state = joined.gid;
-                                ref.invalidate(myGroupsProvider);
                               },
                             )
                           else ...[

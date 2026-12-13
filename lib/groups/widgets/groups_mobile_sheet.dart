@@ -112,7 +112,7 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
     final summary = ref.watch(personalStatsSummaryProvider).valueOrNull ?? const PersonalStatsSummary();
     final height = MediaQuery.of(context).size.height * 0.94;
 
-    final groups = groupsAsync.valueOrNull ?? const <StudyGroup>[];
+    final groups = ref.watch(resolvedMyGroupsProvider);
     String? activeGid = ref.watch(activeGroupIdProvider);
     if (groups.isNotEmpty && (activeGid == null || !groups.any((g) => g.gid == activeGid))) {
       activeGid = groups.first.gid;
@@ -202,7 +202,7 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
           ),
           Divider(height: 1, color: colors.surfaceBorder),
           Expanded(
-            child: groupsAsync.isLoading
+            child: (groupsAsync.isLoading && !groupsAsync.hasValue && groups.isEmpty)
                 ? const SingleChildScrollView(
                     padding: EdgeInsets.all(16),
                     child: GroupsLoadingSkeleton(count: 5),
@@ -239,9 +239,9 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
                                   userTrackTag: profile.streamTrackTag,
                                   currentGroupIds: profile.groupIds,
                                 );
+                            applyOptimisticGroupAdded(ref, joined);
                             ref.read(userProfileProvider.notifier).addGroupId(joined.gid);
                             ref.read(activeGroupIdProvider.notifier).state = joined.gid;
-                            ref.invalidate(myGroupsProvider);
                           },
                           onRequestToJoin: (item) async {
                             await ref.read(groupsRepositoryProvider).requestToJoin(
@@ -554,14 +554,14 @@ class _GroupsMobileSheetState extends ConsumerState<GroupsMobileSheet> {
           },
           onLeaveGroup: () async {
             await ref.read(groupsRepositoryProvider).leaveGroup(gid: group.gid, uid: currentUid);
+            applyOptimisticGroupRemoved(ref, group.gid);
             ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
-            ref.invalidate(myGroupsProvider);
             if (mounted) Navigator.of(context).pop();
           },
           onDeleteGroup: () async {
             await ref.read(groupsRepositoryProvider).softDeleteGroup(gid: group.gid);
+            applyOptimisticGroupRemoved(ref, group.gid);
             ref.read(userProfileProvider.notifier).removeGroupId(group.gid);
-            ref.invalidate(myGroupsProvider);
             if (mounted) Navigator.of(context).pop();
           },
         );

@@ -13,7 +13,7 @@ class GroupsRemoteConfig {
   bool groupsEnabled = kDebugMode;
 
   int maxGroupsPerUser = 15;
-  int maxActiveBroadcastGroups = 5;
+  int maxActiveBroadcastGroups = 15;
   int defaultGroupCap = 30;
   int maxGroupCap = 50;
   int minStreakMinutes = 20;
@@ -33,7 +33,7 @@ class GroupsRemoteConfig {
       await rc.setDefaults({
         'groups_enabled': kDebugMode,
         'groups_max_per_user': 15,
-        'groups_max_broadcasts': 5,
+        'groups_max_broadcasts': 15,
         'groups_default_cap': 30,
         'groups_max_cap': 50,
         'groups_min_streak_minutes': 20,
@@ -45,7 +45,7 @@ class GroupsRemoteConfig {
       groupsEnabled = rc.getBool('groups_enabled');
       maxGroupsPerUser = rc.getInt('groups_max_per_user').clamp(1, 20);
       maxActiveBroadcastGroups =
-          rc.getInt('groups_max_broadcasts').clamp(1, 10);
+          rc.getInt('groups_max_broadcasts').clamp(1, 20);
       defaultGroupCap = rc.getInt('groups_default_cap').clamp(2, 50);
       maxGroupCap = rc.getInt('groups_max_cap').clamp(2, 50);
       minStreakMinutes = rc.getInt('groups_min_streak_minutes').clamp(5, 120);

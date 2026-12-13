@@ -364,9 +364,9 @@ void main() {
       expect(db.batchSetPaths, contains('groups/new_group_1'));
     });
 
-    test('GroupsRemoteConfig defaults to 15 joined groups and 5 simultaneous broadcasts', () {
+    test('GroupsRemoteConfig defaults to 15 joined groups and 15 simultaneous broadcasts', () {
       expect(GroupsRemoteConfig.instance.maxGroupsPerUser, 15);
-      expect(GroupsRemoteConfig.instance.maxActiveBroadcastGroups, 5);
+      expect(GroupsRemoteConfig.instance.maxActiveBroadcastGroups, 15);
     });
 
     test('softDeleteGroup performs clean hard-delete of group, subcollections, locks, and owner groupIds', () async {

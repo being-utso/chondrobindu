@@ -173,6 +173,150 @@ class GroupsLoadingSkeleton extends StatelessWidget {
   }
 }
 
+/// Compact 3-pane desktop cold-load skeleton matching [GroupsWorkspaceScreen].
+class GroupsWorkspaceSkeleton extends StatelessWidget {
+  const GroupsWorkspaceSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
+    Widget box({double? width, required double height, double radius = 10}) =>
+        Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: colors.recessed,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+        );
+
+    Widget card({required Widget child}) => Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.surfaceBorder, width: 1),
+          ),
+          child: child,
+        );
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Left rail skeleton (256px)
+        SizedBox(
+          width: 256,
+          child: card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                box(width: 96, height: 12, radius: 6),
+                const SizedBox(height: 14),
+                ...List.generate(
+                  4,
+                  (i) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        box(width: 30, height: 30, radius: 15),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              box(width: 110 + (i % 2) * 24, height: 11, radius: 5),
+                              const SizedBox(height: 6),
+                              box(width: 72, height: 9, radius: 4),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                box(height: 36, radius: 10),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 20),
+
+        // Center pane skeleton
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        box(width: 180, height: 16, radius: 6),
+                        const Spacer(),
+                        box(width: 84, height: 24, radius: 8),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    box(width: 260, height: 11, radius: 5),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        box(width: 82, height: 32, radius: 8),
+                        const SizedBox(width: 8),
+                        box(width: 100, height: 32, radius: 8),
+                        const SizedBox(width: 8),
+                        box(width: 82, height: 32, radius: 8),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const GroupsLoadingSkeleton(count: 3),
+            ],
+          ),
+        ),
+        const SizedBox(width: 20),
+
+        // Right rail skeleton (300px)
+        SizedBox(
+          width: 300,
+          child: Column(
+            children: [
+              card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    box(width: 120, height: 12, radius: 6),
+                    const SizedBox(height: 14),
+                    box(height: 54, radius: 10),
+                    const SizedBox(height: 10),
+                    box(height: 54, radius: 10),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    box(width: 96, height: 12, radius: 6),
+                    const SizedBox(height: 12),
+                    box(height: 40, radius: 10),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Debug-only Spark quota telemetry pill showing live read/write counts.
 class GroupsDebugQuotaPill extends StatelessWidget {
   const GroupsDebugQuotaPill({super.key});

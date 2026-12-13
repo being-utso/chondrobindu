@@ -64,9 +64,9 @@ class _CreateGroupDialogState extends ConsumerState<CreateGroupDialog> {
             trackTag: _trackTag,
             currentGroupIds: profile.groupIds,
           );
+      applyOptimisticGroupAdded(ref, group);
       ref.read(userProfileProvider.notifier).addGroupId(group.gid);
       ref.read(activeGroupIdProvider.notifier).state = group.gid;
-      ref.invalidate(myGroupsProvider);
       if (mounted) Navigator.pop(context, group);
     } catch (e) {
       if (mounted) {
@@ -281,9 +281,9 @@ class _JoinGroupByCodeDialogState extends ConsumerState<JoinGroupByCodeDialog> {
             currentGroupIds: profile.groupIds,
             statsSummary: stats,
           );
+      applyOptimisticGroupAdded(ref, group);
       ref.read(userProfileProvider.notifier).addGroupId(group.gid);
       ref.read(activeGroupIdProvider.notifier).state = group.gid;
-      ref.invalidate(myGroupsProvider);
       if (mounted) Navigator.pop(context, group);
     } catch (e) {
       if (mounted) {
@@ -410,9 +410,9 @@ class _DiscoverPublicGroupsDialogState
             currentGroupIds: profile.groupIds,
             statsSummary: stats,
           );
+      applyOptimisticGroupAdded(ref, group);
       ref.read(userProfileProvider.notifier).addGroupId(group.gid);
       ref.read(activeGroupIdProvider.notifier).state = group.gid;
-      ref.invalidate(myGroupsProvider);
       if (mounted) Navigator.pop(context, group);
     } catch (e) {
       if (mounted) {
