@@ -12,6 +12,7 @@ class StudyJournalEntry {
   final String subjectOrCourseId;
   final DateTime timestamp;
   final String mode; // 'university' or 'admission'
+  final List<String> tags;
 
   const StudyJournalEntry({
     required this.id,
@@ -24,6 +25,7 @@ class StudyJournalEntry {
     required this.subjectOrCourseId,
     required this.timestamp,
     this.mode = 'admission',
+    this.tags = const [],
   });
 
   bool get isStudySession => type.toLowerCase() == 'study_session';
@@ -39,6 +41,7 @@ class StudyJournalEntry {
     String? subjectOrCourseId,
     DateTime? timestamp,
     String? mode,
+    List<String>? tags,
   }) {
     return StudyJournalEntry(
       id: id ?? this.id,
@@ -51,6 +54,7 @@ class StudyJournalEntry {
       subjectOrCourseId: subjectOrCourseId ?? this.subjectOrCourseId,
       timestamp: timestamp ?? this.timestamp,
       mode: mode ?? this.mode,
+      tags: tags ?? this.tags,
     );
   }
 
@@ -68,6 +72,7 @@ class StudyJournalEntry {
       'subjectOrCourseId': subjectOrCourseId,
       'timestamp': Timestamp.fromDate(timestamp),
       'mode': mode,
+      if (tags.isNotEmpty) 'tags': tags,
       'createdAt': Timestamp.fromDate(timestamp),
       'updatedAt': FieldValue.serverTimestamp(),
     };
@@ -81,6 +86,11 @@ class StudyJournalEntry {
       return DateTime.now();
     }
 
+    final rawTags = map['tags'];
+    final parsedTags = rawTags is List
+        ? rawTags.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+
     return StudyJournalEntry(
       id: docId ?? (map['id'] as String? ?? ''),
       type: map['type'] as String? ?? 'study_session',
@@ -92,6 +102,7 @@ class StudyJournalEntry {
       subjectOrCourseId: map['subjectOrCourseId'] as String? ?? '',
       timestamp: parseDate(map['timestamp'] ?? map['createdAt']),
       mode: map['mode'] as String? ?? 'admission',
+      tags: parsedTags,
     );
   }
 }

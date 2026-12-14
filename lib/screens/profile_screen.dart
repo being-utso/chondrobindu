@@ -22,6 +22,7 @@ import '../providers/user_profile_provider.dart';
 import '../providers/user_provider.dart';
 import '../services/archive_service.dart';
 import '../services/auth_service.dart';
+import '../services/journal_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/syllabus_factory.dart';
 import '../services/timer_service.dart';
@@ -2981,6 +2982,82 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 icon: Icon(Icons.cleaning_services_rounded, size: 16, color: colors.primary),
                 label: Text(
                   'Clean Duplicate Sessions',
+                  style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final uid = _currentUser?.uid;
+                  if (uid == null) return;
+                  final scaffoldMessenger = ScaffoldMessenger.of(context);
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: colors.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: colors.surfaceBorder),
+                      ),
+                      title: Text(
+                        'Merge Daily Study Logs',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      content: Text(
+                        'This will consolidate same-day auto-generated "Study Log:" entries into one daily journal entry per day while preserving all custom notes and reflections. Proceed?',
+                        style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 13.5),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.background,
+                          ),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Merge Logs'),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (confirm == true) {
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Consolidating fragmented daily study logs...'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                    final res = await JournalService().consolidateLegacyStudyLogs(uid);
+                    if (context.mounted) {
+                      scaffoldMessenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res.deletedDocs > 0
+                                ? 'Merged ${res.deletedDocs} fragmented logs across ${res.mergedDays} study days!'
+                                : 'All daily study logs are already consolidated.',
+                          ),
+                          backgroundColor: emerald,
+                        ),
+                      );
+                    }
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: innerBg,
+                  foregroundColor: colors.textPrimary,
+                  side: BorderSide(color: colors.surfaceBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: Icon(Icons.merge_type_rounded, size: 16, color: colors.primary),
+                label: Text(
+                  'Merge Daily Study Logs',
                   style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
                 ),
               ),

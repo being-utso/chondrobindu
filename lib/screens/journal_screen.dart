@@ -22,6 +22,7 @@ import '../providers/notes_provider.dart';
 import '../providers/syllabus_provider.dart';
 import '../providers/user_profile_provider.dart';
 import '../services/exam_service.dart';
+import '../widgets/journal_markdown_view.dart';
 import 'package:chondrobindu/utils/safe_haptics.dart';
 
 /// Type alias for JournalNotesScreen and JournalAndNotesScreen
@@ -179,6 +180,10 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   bool _isAutoSaved = true;
   String _autoSavedLabel = 'Auto-saved';
   bool _mobileShowStudio = false;
+  bool _isEditMode = false;
+  String _sessionLogBlock = '';
+  final Set<String> _optimisticallyDeletedKeys = {};
+  List<JournalFeedItem> _currentDisplayedItems = const [];
   Timer? _autoSaveTimer;
 
   @override
@@ -222,7 +227,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     _linkedCoursesOrSubjects = [];
     _titleController.text = '';
     _bodyController.text = '';
+    _sessionLogBlock = '';
     _showFormulaBox = false;
+    _isEditMode = false;
     _parseBodyIntoStructuredSections('');
     _isAutoSaved = true;
   }
@@ -238,7 +245,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       _linkedCoursesOrSubjects = [];
       _titleController.text = '';
       _bodyController.text = '';
+      _sessionLogBlock = '';
       _showFormulaBox = false;
+      _isEditMode = true;
       _parseBodyIntoStructuredSections('');
       _isAutoSaved = true;
       _mobileShowStudio = true;
@@ -249,6 +258,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   void _parseBodyIntoStructuredSections(String content) {
     _checklistItems = [];
     _priorityItems = [];
+    _sessionLogBlock = '';
 
     if (content.trim().isEmpty) {
       _section1Controller.text = '';
@@ -258,11 +268,49 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       return;
     }
 
-    if (content.contains('1. What clicked today?') ||
-        content.contains('2. Blockers') ||
-        content.contains('3. Open Brain Dump') ||
-        content.contains('TOMORROW\'S TACTICAL PRIORITIES')) {
-      final lines = content.split('\n');
+    // Separate ### Session Log block so structured reflections & session log stay clean
+    String workingContent = content;
+    if (content.contains('### Session Log')) {
+      final rawLines = content.split('\n');
+      final nonSessionLines = <String>[];
+      final sessionLines = <String>[];
+      bool inSessionLog = false;
+      for (final line in rawLines) {
+        final t = line.trim();
+        if (t == '### Session Log') {
+          inSessionLog = true;
+          continue;
+        }
+        if (inSessionLog &&
+            (t.startsWith('1. What clicked today?') ||
+                t.startsWith('2. Blockers') ||
+                t.startsWith('3. Open Brain Dump') ||
+                t.startsWith('TOMORROW\'S TACTICAL PRIORITIES'))) {
+          inSessionLog = false;
+        }
+        if (inSessionLog) {
+          sessionLines.add(line);
+        } else {
+          nonSessionLines.add(line);
+        }
+      }
+      _sessionLogBlock = sessionLines.join('\n').trim();
+      workingContent = nonSessionLines.join('\n').trim();
+    }
+
+    if (workingContent.isEmpty) {
+      _section1Controller.text = '';
+      _section2FormulaController.text = '';
+      _section3Controller.text = '';
+      _showFormulaBox = false;
+      return;
+    }
+
+    if (workingContent.contains('1. What clicked today?') ||
+        workingContent.contains('2. Blockers') ||
+        workingContent.contains('3. Open Brain Dump') ||
+        workingContent.contains('TOMORROW\'S TACTICAL PRIORITIES')) {
+      final lines = workingContent.split('\n');
       final s1 = StringBuffer();
       final s2 = StringBuffer();
       final s3 = StringBuffer();
@@ -342,7 +390,8 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         s2.isNotEmpty ||
         s3.isNotEmpty ||
         _checklistItems.isNotEmpty ||
-        _priorityItems.isNotEmpty;
+        _priorityItems.isNotEmpty ||
+        _sessionLogBlock.isNotEmpty;
 
     if (!hasStructure) {
       _bodyController.text = '';
@@ -379,6 +428,12 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       for (final p in _priorityItems) {
         buffer.writeln('- [${p['done'] == true ? 'x' : ' '}] ${p['text']}');
       }
+      buffer.writeln();
+    }
+
+    if (_sessionLogBlock.isNotEmpty) {
+      buffer.writeln('### Session Log');
+      buffer.writeln(_sessionLogBlock);
     }
 
     _bodyController.text = buffer.toString().trim();
@@ -427,6 +482,29 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         final newId = await ref.read(noteServiceProvider).addNote(uid, newNote);
         _activeNoteId = newId;
         _isCreatingNew = false;
+      } else if (_activeNoteId!.startsWith('session_')) {
+        final entryId = _activeNoteId!.substring(8);
+        final firestore = FirebaseFirestore.instance;
+        await firestore
+            .collection('users')
+            .doc(uid)
+            .collection('journal')
+            .doc(entryId)
+            .set({
+          'title': title,
+          'content': content,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        await firestore
+            .collection('users')
+            .doc(uid)
+            .collection('notes')
+            .doc(entryId)
+            .set({
+          'title': title,
+          'content': content,
+          'updatedAt': Timestamp.fromDate(DateTime.now()),
+        }, SetOptions(merge: true));
       } else {
         final updatedNote = NoteModel(
           id: _activeNoteId!,
@@ -500,8 +578,103 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
     _isAutoSaved = true;
     _autoSavedLabel = 'Auto-saved';
+    _isEditMode = false;
     _mobileShowStudio = true;
     setState(() {});
+  }
+
+  Future<void> _confirmAndDeleteItem(
+    BuildContext context,
+    JournalFeedItem item,
+  ) async {
+    if (item is ExamFeedItem) return;
+    final colors = AppColors.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.surfaceBorder),
+        ),
+        title: Text(
+          'Delete this note?',
+          style: GoogleFonts.plusJakartaSans(
+            color: colors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          '“${item.title.isNotEmpty ? item.title : 'Untitled Entry'}” will be permanently deleted.',
+          style: GoogleFonts.plusJakartaSans(
+            color: colors.textMuted,
+            fontSize: 13,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.plusJakartaSans(color: colors.textMuted),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              'Delete',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    SafeHaptics.lightImpact();
+
+    final deletedKey = _itemKey(item);
+    final currentList = List<JournalFeedItem>.from(_currentDisplayedItems);
+    final idx = currentList.indexWhere((e) => _itemKey(e) == deletedKey);
+    JournalFeedItem? nextItem;
+    if (idx >= 0) {
+      if (idx + 1 < currentList.length) {
+        nextItem = currentList[idx + 1];
+      } else if (idx - 1 >= 0) {
+        nextItem = currentList[idx - 1];
+      }
+    }
+
+    setState(() {
+      _optimisticallyDeletedKeys.add(deletedKey);
+      if (_selectedDesktopItemKey == deletedKey) {
+        if (nextItem != null) {
+          _loadItemIntoStudio(nextItem);
+        } else {
+          _selectedDesktopItemKey = null;
+          _isCreatingNew = false;
+          _mobileShowStudio = false;
+          _initDraftState();
+        }
+      }
+    });
+
+    final uid = Firebase.apps.isNotEmpty
+        ? (FirebaseAuth.instance.currentUser?.uid ?? '')
+        : ref.read(userProfileProvider).uid;
+    if (uid.isNotEmpty) {
+      if (item is NoteFeedItem) {
+        await ref.read(noteServiceProvider).deleteNote(uid, item.note.id);
+      } else if (item is StudySessionFeedItem) {
+        await ref.read(journalServiceProvider).deleteJournalEntry(uid, item.entry.id);
+      }
+    }
   }
 
   String _itemKey(JournalFeedItem item) {
@@ -712,8 +885,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       allItems.add(StudySessionFeedItem(s));
     }
 
-    // Apply search query
+    // Apply search query & optimistic deletions
     final searchedItems = allItems.where((item) {
+      if (_optimisticallyDeletedKeys.contains(_itemKey(item))) return false;
       if (searchQuery.isEmpty) return true;
       final q = searchQuery;
       return item.title.toLowerCase().contains(q) ||
@@ -748,6 +922,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       }
       return b.date.compareTo(a.date);
     });
+    _currentDisplayedItems = displayedItems;
 
     // Auto-select first item on desktop if none selected
     if (isWide && _selectedDesktopItemKey == null && !_isCreatingNew && displayedItems.isNotEmpty) {
@@ -1341,6 +1516,21 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                     color: colors.textMuted,
                   ),
                 ),
+                if (item is! ExamFeedItem) ...[
+                  const SizedBox(width: 4),
+                  InkWell(
+                    onTap: () => _confirmAndDeleteItem(context, item),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 14,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ],
@@ -1538,12 +1728,23 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         ),
         const SizedBox(width: 10),
         OutlinedButton.icon(
-          onPressed: () {
-            _bodyFocusNode.requestFocus();
+          onPressed: () async {
+            SafeHaptics.lightImpact();
+            if (_isEditMode) {
+              setState(() => _isEditMode = false);
+              await _persistCurrentEntry();
+            } else {
+              setState(() => _isEditMode = true);
+              _bodyFocusNode.requestFocus();
+            }
           },
-          icon: Icon(Icons.edit_note, size: 16, color: colors.primary),
+          icon: Icon(
+            _isEditMode ? Icons.check_rounded : Icons.edit_note,
+            size: 16,
+            color: colors.primary,
+          ),
           label: Text(
-            'Edit Note',
+            _isEditMode ? 'Done' : 'Edit Note',
             style: GoogleFonts.jetBrainsMono(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -1589,6 +1790,31 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
           ),
         ),
+        if (_selectedDesktopItemKey != null &&
+            _currentDisplayedItems.any((i) =>
+                _itemKey(i) == _selectedDesktopItemKey && i is! ExamFeedItem)) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'Delete Note',
+            child: OutlinedButton(
+              onPressed: () {
+                final item = _currentDisplayedItems.firstWhere(
+                  (i) => _itemKey(i) == _selectedDesktopItemKey,
+                );
+                _confirmAndDeleteItem(context, item);
+              },
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(32, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                side: BorderSide(color: colors.surfaceBorder),
+                backgroundColor: colors.recessed,
+                foregroundColor: const Color(0xFFEF4444),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+              ),
+              child: const Icon(Icons.delete_outline_rounded, size: 16),
+            ),
+          ),
+        ],
       ],
     );
 
@@ -1858,6 +2084,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         TextField(
           controller: _titleController,
           focusNode: _titleFocusNode,
+          readOnly: !_isEditMode,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 26,
             fontWeight: FontWeight.w800,
@@ -2114,24 +2341,31 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         const SizedBox(height: 8),
         Padding(
           padding: const EdgeInsets.only(left: 12),
-          child: TextField(
-            controller: _section1Controller,
-            maxLines: null,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 15,
-              height: 1.6,
-              color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              border: InputBorder.none,
-              hintText: 'What clicked today? Key takeaways, eureka moments, or lecture summaries...',
-              hintStyle: GoogleFonts.plusJakartaSans(
-                fontSize: 14,
-                color: colors.textMuted,
-              ),
-            ),
-          ),
+          child: _isEditMode
+              ? TextField(
+                  controller: _section1Controller,
+                  focusNode: _bodyFocusNode,
+                  maxLines: null,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    height: 1.6,
+                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: 'What clicked today? Key takeaways, eureka moments, or lecture summaries...',
+                    hintStyle: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                )
+              : JournalMarkdownView(
+                  text: _section1Controller.text,
+                  emptyHint:
+                      'What clicked today? Click Edit Note to capture key takeaways or lecture summaries.',
+                ),
         ),
         const SizedBox(height: 24),
 
@@ -2247,24 +2481,30 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      TextField(
-                        controller: _section2FormulaController,
-                        style: GoogleFonts.jetBrainsMono(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.textPrimary,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          hintText: 'Key formulas, blocker derivations, or core equations...',
-                          hintStyle: GoogleFonts.jetBrainsMono(
-                            fontSize: 12.5,
-                            color: colors.textMuted,
-                          ),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
+                      _isEditMode
+                          ? TextField(
+                              controller: _section2FormulaController,
+                              maxLines: null,
+                              style: GoogleFonts.jetBrainsMono(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: colors.textPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                border: InputBorder.none,
+                                hintText: 'Key formulas, blocker derivations, or core equations...',
+                                hintStyle: GoogleFonts.jetBrainsMono(
+                                  fontSize: 12.5,
+                                  color: colors.textMuted,
+                                ),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            )
+                          : JournalMarkdownView(
+                              text: _section2FormulaController.text,
+                              emptyHint: 'No formulas added yet.',
+                            ),
                     ],
                   ),
                 ),
@@ -2384,24 +2624,57 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: _section3Controller,
-                maxLines: null,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  height: 1.6,
-                  color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  hintText: 'Open thoughts, fleeting inquiries, or ideas...',
-                  hintStyle: GoogleFonts.plusJakartaSans(
-                    fontSize: 14,
-                    color: colors.textMuted,
+              _isEditMode
+                  ? TextField(
+                      controller: _section3Controller,
+                      maxLines: null,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        height: 1.6,
+                        color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        hintText: 'Open thoughts, fleeting inquiries, or ideas...',
+                        hintStyle: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                    )
+                  : JournalMarkdownView(
+                      text: _section3Controller.text,
+                      emptyHint: 'Open thoughts, fleeting inquiries, or ideas...',
+                    ),
+              if (_sessionLogBlock.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF13171E) : const Color(0xFFEDEAE0),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.surfaceBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'SESSION LOG',
+                        style: GoogleFonts.jetBrainsMono(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.7,
+                          color: colors.secondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      JournalMarkdownView(text: _sessionLogBlock),
+                    ],
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 12),
 
               // Tomorrow's Tactical Priorities Card (if any exist)
