@@ -17,7 +17,7 @@ class AppLoadingScreen extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const AppPreloader(size: 52),
+            const AppPreloader(size: 42, strokeWidth: 3.6),
             if (message != null) ...[
               const SizedBox(height: 20),
               Text(

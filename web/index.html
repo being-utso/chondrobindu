@@ -22,10 +22,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Chondrobindu">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png?v=2">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="icon" type="image/png" href="favicon.png?v=2">
 
   <title>Chondrobindu</title>
   <link rel="manifest" href="manifest.json">
@@ -98,9 +98,8 @@
       position: absolute;
       top: 50%;
       left: 50%;
-      width: 96px;
-      height: 96px;
-      border-radius: 22px;
+      width: clamp(108px, 16vw, 160px);
+      height: auto;
       -ms-transform: translate(-50%, -50%);
       transform: translate(-50%, -50%);
     }
