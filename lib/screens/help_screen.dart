@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
@@ -296,57 +295,111 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
           child: Container(height: 1, color: colors.surfaceBorder),
         ),
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= 880;
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 32 : 16,
-              vertical: isDesktop ? 28 : 16,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1080),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Stitch Kicker + Title
-                    Text(
-                      'CHON-SUPPORT // DIRECT DISPATCH & KNOWLEDGE CENTER',
-                      style: GoogleFonts.jetBrainsMono(
-                        color: colors.textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Help Center & Support',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: colors.textPrimary,
-                        fontSize: isDesktop ? 28 : 22,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Submit bug reports, syllabus queries, or feature ideas directly to the developer.',
-                      style: GoogleFonts.plusJakartaSans(
-                        color: colors.textMuted,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    if (isDesktop)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop = constraints.maxWidth >= 880;
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                isDesktop ? 32 : 16,
+                isDesktop ? 28 : 20,
+                isDesktop ? 32 : 16,
+                36,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Stitch Kicker + Build Pill + Title
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
-                            flex: 7,
-                            child: _buildContactFormCard(
+                          Text(
+                            'CHON-SUPPORT // DIRECT DISPATCH & KNOWLEDGE CENTER',
+                            style: GoogleFonts.jetBrainsMono(
+                              color: colors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: colors.recessed,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: colors.surfaceBorder),
+                            ),
+                            child: Text(
+                              'BUILD v1.0.0',
+                              style: GoogleFonts.jetBrainsMono(
+                                color: colors.primary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Help Center & Support',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textPrimary,
+                          fontSize: isDesktop ? 28 : 22,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Submit bug reports, syllabus queries, or feature ideas directly to the developer.',
+                        style: GoogleFonts.plusJakartaSans(
+                          color: colors.textMuted,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      if (isDesktop)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 7,
+                              child: _buildContactFormCard(
+                                colors: colors,
+                                isDark: isDark,
+                                recessedInput: recessedInput,
+                                dynamicLabel: dynamicLabel,
+                                dynamicKeyboard: dynamicKeyboard,
+                                dynamicIcon: dynamicIcon,
+                                dynamicHint: dynamicHint,
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                            Expanded(
+                              flex: 5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildAITutorsSection(colors),
+                                  const SizedBox(height: 20),
+                                  _buildDeveloperAndCommunitySection(colors, isDark),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildContactFormCard(
                               colors: colors,
                               isDark: isDark,
                               recessedInput: recessedInput,
@@ -355,47 +408,19 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                               dynamicIcon: dynamicIcon,
                               dynamicHint: dynamicHint,
                             ),
-                          ),
-                          const SizedBox(width: 24),
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _buildAITutorsSection(colors),
-                                const SizedBox(height: 20),
-                                _buildDeveloperAndDonateSection(colors, isDark),
-                              ],
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildContactFormCard(
-                            colors: colors,
-                            isDark: isDark,
-                            recessedInput: recessedInput,
-                            dynamicLabel: dynamicLabel,
-                            dynamicKeyboard: dynamicKeyboard,
-                            dynamicIcon: dynamicIcon,
-                            dynamicHint: dynamicHint,
-                          ),
-                          const SizedBox(height: 20),
-                          _buildAITutorsSection(colors),
-                          const SizedBox(height: 20),
-                          _buildDeveloperAndDonateSection(colors, isDark),
-                        ],
-                      ),
-                    const SizedBox(height: 36),
-                  ],
+                            const SizedBox(height: 20),
+                            _buildAITutorsSection(colors),
+                            const SizedBox(height: 20),
+                            _buildDeveloperAndCommunitySection(colors, isDark),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -712,7 +737,7 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
     );
   }
 
-  Widget _buildDeveloperAndDonateSection(ChondrobinduThemeColors colors, bool isDark) {
+  Widget _buildDeveloperAndCommunitySection(ChondrobinduThemeColors colors, bool isDark) {
     final innerBg = isDark ? const Color(0xFF1B222C) : colors.recessed;
 
     return Container(
@@ -767,143 +792,16 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
                 label: Text('Website', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 12)),
                 backgroundColor: innerBg,
                 side: BorderSide(color: colors.surfaceBorder),
-                onPressed: () => _launchUrl('https://being-utso.github.io/'),
+                onPressed: () => _launchUrl(AppConstants.developerPortfolioUrl),
               ),
               ActionChip(
-                avatar: Icon(Icons.volunteer_activism_rounded, size: 15, color: colors.secondary),
-                label: Text('Support via bKash', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 12)),
+                avatar: Icon(Icons.mail_outline_rounded, size: 15, color: colors.primary),
+                label: Text('Contact', style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 12)),
                 backgroundColor: innerBg,
                 side: BorderSide(color: colors.surfaceBorder),
-                onPressed: () => _showBkashNagadDialog(context),
+                onPressed: () => _launchUrl(AppConstants.developerContactUrl),
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showBkashNagadDialog(BuildContext context) {
-    const bkashNumber = AppConstants.donationBkashNumber;
-    final colors = AppColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: colors.surfaceBorder, width: 1),
-        ),
-        title: Row(
-          children: [
-            Icon(Icons.volunteer_activism_rounded, color: colors.secondary, size: 22),
-            const SizedBox(width: 10),
-            Text(
-              'Donate via bKash',
-              style: GoogleFonts.plusJakartaSans(
-                color: colors.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'You can send your support directly via Send Money (Personal):',
-              style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 12.5),
-            ),
-            const SizedBox(height: 14),
-            _buildDonationNumberTile(
-              label: 'bKash Personal',
-              number: bkashNumber,
-              color: const Color(0xFFD82A74),
-              ctx: ctx,
-              colors: colors,
-              isDark: isDark,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Thank you for supporting Chondrobindu!',
-              style: GoogleFonts.plusJakartaSans(
-                color: colors.textMuted,
-                fontSize: 11.5,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colors.primary,
-              foregroundColor: isDark ? const Color(0xFF171C24) : const Color(0xFFF7F5F0),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: Text('Close', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDonationNumberTile({
-    required String label,
-    required String number,
-    required Color color,
-    required BuildContext ctx,
-    required ChondrobinduThemeColors colors,
-    required bool isDark,
-  }) {
-    final innerBg = isDark ? const Color(0xFF1B222C) : colors.recessed;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: innerBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.plusJakartaSans(color: color, fontSize: 11, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                number,
-                style: GoogleFonts.jetBrainsMono(
-                  color: colors.textPrimary,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ],
-          ),
-          IconButton(
-            icon: Icon(Icons.copy_rounded, color: colors.primary, size: 18),
-            tooltip: 'Copy Number',
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: number));
-              ScaffoldMessenger.of(ctx).showSnackBar(
-                SnackBar(
-                  backgroundColor: colors.success,
-                  behavior: SnackBarBehavior.floating,
-                  content: Text('Copied $label number to clipboard!'),
-                ),
-              );
-            },
           ),
         ],
       ),

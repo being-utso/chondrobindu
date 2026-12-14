@@ -2894,7 +2894,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: () => _showBkashNagadModal(context),
+                onPressed: () => _showContactDeveloperModal(context),
                 style: OutlinedButton.styleFrom(
                   backgroundColor: innerBg,
                   foregroundColor: colors.textPrimary,
@@ -2902,9 +2902,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
-                icon: Icon(Icons.favorite_outline_rounded, size: 16, color: colors.secondary),
+                icon: Icon(Icons.mail_outline_rounded, size: 16, color: colors.primary),
                 label: Text(
-                  'Support Developer',
+                  'Contact',
                   style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -3806,25 +3806,30 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  void _showBkashNagadModal(BuildContext context) {
-    const bkashNumber = AppConstants.donationBkashNumber;
+  void _showContactDeveloperModal(BuildContext context) {
+    const contactUrl = AppConstants.developerContactUrl;
     final colors = AppColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: colors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: colors.surfaceBorder),
         ),
         title: Row(
           children: [
-            const Icon(Icons.volunteer_activism_rounded, color: Color(0xFFEC4899), size: 22),
+            Icon(Icons.mail_outline_rounded, color: colors.primary, size: 22),
             const SizedBox(width: 10),
             Text(
-              'Donate via bKash',
-              style: GoogleFonts.plusJakartaSans(color: colors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+              'Contact Developer',
+              style: GoogleFonts.plusJakartaSans(
+                color: colors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
@@ -3833,72 +3838,73 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Send your support directly via Send Money (Personal):',
+              'Reach out directly for feedback, bug reports, or collaboration:',
               style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 12.5),
             ),
             const SizedBox(height: 14),
-            _buildProfileDonationTile('bKash Personal', bkashNumber, const Color(0xFFD82A74), ctx, colors: colors),
-            const SizedBox(height: 10),
-            Text(
-              'Thank you so much for supporting Chondrobindu! ❤️',
-              style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontSize: 11.5, fontStyle: FontStyle.italic),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.recessed,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.surfaceBorder),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      contactUrl,
+                      style: GoogleFonts.jetBrainsMono(
+                        color: colors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: Icon(Icons.copy_rounded, color: colors.primary, size: 18),
+                    tooltip: 'Copy',
+                    onPressed: () {
+                      Clipboard.setData(const ClipboardData(text: contactUrl));
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(
+                          backgroundColor: colors.success,
+                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                            'Contact link copied to clipboard.',
+                            style: GoogleFonts.plusJakartaSans(color: Colors.white),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ],
         ),
         actions: [
-          ElevatedButton(
+          TextButton(
             onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              'Close',
+              style: GoogleFonts.plusJakartaSans(color: colors.textMuted, fontWeight: FontWeight.w600),
+            ),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _safeLaunchUrl(context, contactUrl);
+            },
             style: ElevatedButton.styleFrom(
-              backgroundColor: colors.secondary,
-              foregroundColor: const Color(0xFF171C24),
+              backgroundColor: colors.primary,
+              foregroundColor: isDark ? const Color(0xFF171C24) : Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            child: Text('Close', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProfileDonationTile(String label, String number, Color color, BuildContext ctx, {ChondrobinduThemeColors? colors}) {
-    final effectiveColors = colors ?? AppColors.of(ctx);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: effectiveColors.recessed,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                number,
-                style: TextStyle(color: effectiveColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold, letterSpacing: 0.5),
-              ),
-            ],
-          ),
-          IconButton(
-            icon: Icon(Icons.copy_rounded, color: effectiveColors.secondary, size: 18),
-            tooltip: 'Copy Number',
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: number));
-              ScaffoldMessenger.of(ctx).showSnackBar(
-                SnackBar(
-                  backgroundColor: const Color(0xFF10B981),
-                  behavior: SnackBarBehavior.floating,
-                  content: Text('Copied $label number to clipboard!'),
-                ),
-              );
-            },
+            icon: const Icon(Icons.open_in_new_rounded, size: 15),
+            label: Text('Open', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700)),
           ),
         ],
       ),

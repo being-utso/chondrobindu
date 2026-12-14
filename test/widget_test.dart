@@ -686,9 +686,7 @@ void main() {
     test('AppConstants contains correct developer and external link configurations', () {
       expect(AppConstants.developerName, 'Shahriyer Sayem');
       expect(AppConstants.developerPortfolioUrl, 'https://being-utso.github.io/');
-      expect(AppConstants.developerBuyMeACoffeeUrl, 'https://being-utso.github.io/contact.html');
-      expect(AppConstants.donationBkashNumber, 'https://being-utso.github.io/contact.html');
-      expect(AppConstants.donationLink, 'https://buymeacoffee.com/utso.sayem');
+      expect(AppConstants.developerContactUrl, 'https://being-utso.github.io/contact.html');
       expect(AppConstants.privacyPolicyUrl, 'https://being-utso.github.io/privacy.html');
       expect(AppConstants.supportEmail, 'https://being-utso.github.io/contact.html');
       expect(AppConstants.playStoreLink, '');

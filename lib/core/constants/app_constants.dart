@@ -5,11 +5,7 @@ class AppConstants {
   static const String developerRole = 'Developer & Creator';
   static const String developerPortfolioUrl = 'https://being-utso.github.io/';
   static const String developerGithubUrl = 'https://github.com/being-utso';
-  static const String developerBuyMeACoffeeUrl = 'https://being-utso.github.io/contact.html';
-
-  // Donation & Support
-  static const String donationBkashNumber = 'https://being-utso.github.io/contact.html';
-  static const String donationLink = 'https://buymeacoffee.com/utso.sayem';
+  static const String developerContactUrl = 'https://being-utso.github.io/contact.html';
 
   // Privacy Policy & Contact
   static const String privacyPolicyUrl = 'https://being-utso.github.io/privacy.html';
