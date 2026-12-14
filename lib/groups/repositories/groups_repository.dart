@@ -935,7 +935,10 @@ class GroupsRepository implements IGroupsRepository {
   /// Fetches a single cached snapshot of `groups/{gid}/live/state` via `get()`
   /// (used by Home and Timer — zero live listeners).
   @override
-  Future<List<LiveMemberState>> getGroupLiveSnapshotOnce(String gid) async {
+  Future<List<LiveMemberState>> getGroupLiveSnapshotOnce(
+    String gid, {
+    bool rethrowOnError = false,
+  }) async {
     final db = _db;
     if (db == null || gid.isEmpty) return const [];
     try {
@@ -952,6 +955,7 @@ class GroupsRepository implements IGroupsRepository {
       return list;
     } catch (e) {
       _handleFirestoreError(e);
+      if (rethrowOnError) rethrow;
       return const [];
     }
   }

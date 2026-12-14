@@ -3,6 +3,7 @@ import 'package:chondrobindu/groups/config/groups_remote_config.dart';
 import 'package:chondrobindu/groups/models/study_group_models.dart';
 import 'package:chondrobindu/groups/providers/groups_providers.dart';
 import 'package:chondrobindu/groups/repositories/mock_groups_repository.dart';
+import 'package:chondrobindu/groups/utils/study_clock.dart';
 import 'package:chondrobindu/groups/widgets/home_study_groups_card.dart';
 import 'package:chondrobindu/groups/widgets/insights_groups_tab.dart';
 import 'package:chondrobindu/providers/user_profile_provider.dart';
@@ -28,20 +29,25 @@ void main() {
     ),
   );
 
+  final now = DateTime.now();
+  final dk = StudyClock.dayKey(now);
+  final wk = StudyClock.weekKey(now);
+  final mk = StudyClock.monthKey(now);
+
   final sampleMembers = [
-    const LiveMemberState(
+    LiveMemberState(
       uid: 'u1',
       n: 'Utso Sayem',
-      presence: LivePresence(run: true, sub: 'EEE 101'),
-      totals: LiveTotals(d: 3600, w: 7200, m: 14400),
-      streak: LiveStreak(s: 4),
+      presence: const LivePresence(run: true, sub: 'EEE 101'),
+      totals: LiveTotals(d: 3600, dk: dk, w: 7200, wk: wk, m: 14400, mk: mk),
+      streak: LiveStreak(s: 4, ls: dk),
     ),
-    const LiveMemberState(
+    LiveMemberState(
       uid: 'u2',
       n: 'Ayan Karim',
-      presence: LivePresence(run: false),
-      totals: LiveTotals(d: 1800, w: 3600, m: 7200),
-      streak: LiveStreak(s: 2),
+      presence: const LivePresence(run: false),
+      totals: LiveTotals(d: 1800, dk: dk, w: 3600, wk: wk, m: 7200, mk: mk),
+      streak: LiveStreak(s: 2, ls: dk),
     ),
   ];
 
@@ -165,5 +171,56 @@ void main() {
       expect(find.text('Ayan Karim'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('InsightsGroupsTab switches Day/Week/Month instantly without skeleton and shows Retry on error', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      wrapWidget(
+        child: const Padding(
+          padding: EdgeInsets.all(16),
+          child: InsightsGroupsTab(isDesktop: true),
+        ),
+        size: const Size(1440, 900),
+        theme: AppTheme.darkTheme,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1h 0m'), findsWidgets); // Day total for u1 (3600s)
+
+    await tester.tap(find.text('Week'));
+    await tester.pump();
+    expect(find.text('2h 0m'), findsWidgets); // Week total for u1 (7200s)
+
+    await tester.tap(find.text('Month'));
+    await tester.pump();
+    expect(find.text('4h 0m'), findsWidgets); // Month total for u1 (14400s)
+
+    // Error state shows Retry button instead of stuck skeleton
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          userProfileProvider.overrideWith((_) => _TestUserProfileNotifier(profile)),
+          groupsRepositoryProvider.overrideWithValue(MockGroupsRepository(enableSimulation: false)),
+          myGroupsProvider.overrideWith((_) async => sampleGroups),
+          insightsGroupSnapshotProvider.overrideWith((ref, gid) => Future.error('network')),
+          personalStatsSummaryProvider.overrideWith((_) async => const PersonalStatsSummary()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const MediaQuery(
+            data: MediaQueryData(size: Size(1440, 900)),
+            child: Scaffold(body: SingleChildScrollView(child: InsightsGroupsTab(isDesktop: true))),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
   });
 }

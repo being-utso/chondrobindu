@@ -179,11 +179,16 @@ final cachedTopGroupsSnapshotsProvider =
   return Map<String, List<LiveMemberState>>.fromEntries(entries);
 });
 
-/// Cached single-group snapshot for Insights -> Groups (1 get() read, zero background listeners).
+/// Cached single-group snapshot for Insights -> Groups (1 get() read per group,
+/// kept cached across Day/Week/Month and group switches for instant UI updates).
 final insightsGroupSnapshotProvider =
-    FutureProvider.autoDispose.family<List<LiveMemberState>, String>((ref, gid) async {
+    FutureProvider.family<List<LiveMemberState>, String>((ref, gid) async {
   if (gid.isEmpty) return const [];
-  return ref.read(groupsRepositoryProvider).getGroupLiveSnapshotOnce(gid);
+  final repo = ref.read(groupsRepositoryProvider);
+  if (repo is GroupsRepository) {
+    return repo.getGroupLiveSnapshotOnce(gid, rethrowOnError: true);
+  }
+  return repo.getGroupLiveSnapshotOnce(gid);
 });
 
 /// Cached personal stats summary (`users/{uid}/stats/summary`).

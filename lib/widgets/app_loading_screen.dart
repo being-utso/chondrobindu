@@ -10,20 +10,22 @@ class AppLoadingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: colors.background,
+      backgroundColor: isDark ? const Color(0xFF141A23) : colors.background,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const AppPreloader(size: 42),
+            const AppPreloader(size: 52),
             if (message != null) ...[
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               Text(
                 message!,
                 style: GoogleFonts.plusJakartaSans(
                   color: colors.textMuted,
-                  fontSize: 13,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],

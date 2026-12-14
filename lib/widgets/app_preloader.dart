@@ -1,6 +1,9 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../core/theme/app_colors.dart';
+import 'app_logo.dart';
 
+/// Minimal v2 preloader matching the Indigo Slate & Luminous Rust / Lime Wash & Indigo Dye system.
 class AppPreloader extends StatefulWidget {
   final double size;
   final double strokeWidth;
@@ -10,7 +13,7 @@ class AppPreloader extends StatefulWidget {
   const AppPreloader({
     super.key,
     this.size = 56.0,
-    this.strokeWidth = 3.2,
+    this.strokeWidth = 2.6,
     this.color,
     this.trackColor,
   });
@@ -28,7 +31,7 @@ class _AppPreloaderState extends State<AppPreloader>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 1600),
     )..repeat();
   }
 
@@ -40,17 +43,39 @@ class _AppPreloaderState extends State<AppPreloader>
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final ringColor = widget.color ?? colors.secondary;
+    final trackColor = widget.trackColor ?? colors.surfaceBorder;
+    final outerSize = widget.size + 18;
+
     return Center(
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, child) {
-          return CustomPaint(
-            size: Size(widget.size * 1.8, widget.size),
-            painter: _InfinityLemniscatePainter(
-              progress: _controller.value,
-              strokeWidth: widget.strokeWidth,
-              activeColor: widget.color ?? const Color(0xFFF2B78A),
-              trackColor: widget.trackColor ?? const Color(0xFF4A3830).withValues(alpha: 0.35),
+          final pulse = 0.96 + 0.04 * sin(_controller.value * 2 * pi);
+          return SizedBox(
+            width: outerSize,
+            height: outerSize,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CustomPaint(
+                  size: Size(outerSize, outerSize),
+                  painter: _MinimalRingPainter(
+                    progress: _controller.value,
+                    strokeWidth: widget.strokeWidth,
+                    activeColor: ringColor,
+                    trackColor: trackColor,
+                  ),
+                ),
+                Transform.scale(
+                  scale: pulse,
+                  child: AppLogo(
+                    size: widget.size,
+                    showContainer: true,
+                  ),
+                ),
+              ],
             ),
           );
         },
@@ -59,82 +84,46 @@ class _AppPreloaderState extends State<AppPreloader>
   }
 }
 
-class _InfinityLemniscatePainter extends CustomPainter {
+class _MinimalRingPainter extends CustomPainter {
   final double progress;
   final double strokeWidth;
   final Color activeColor;
   final Color trackColor;
 
-  _InfinityLemniscatePainter({
+  _MinimalRingPainter({
     required this.progress,
     required this.strokeWidth,
     required this.activeColor,
     required this.trackColor,
   });
 
-  // Lemniscate of Bernoulli parametric formulation
-  Offset _getLemniscatePoint(double t, double a, Offset center) {
-    final sinT = sin(t);
-    final cosT = cos(t);
-    final denom = 1 + sinT * sinT;
-    final x = (a * cosT) / denom;
-    final y = (a * sinT * cosT) / denom;
-    return Offset(center.dx + x, center.dy + y);
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final a = size.width * 0.44;
+    final radius = (size.shortestSide - strokeWidth) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
 
-    // 1. Draw static faint track
     final trackPaint = Paint()
       ..color = trackColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
+      ..strokeWidth = strokeWidth;
+    canvas.drawCircle(center, radius, trackPaint);
 
-    final trackPath = Path();
-    const steps = 140;
-    for (int i = 0; i <= steps; i++) {
-      final t = (i / steps) * 2 * pi;
-      final pt = _getLemniscatePoint(t, a, center);
-      if (i == 0) {
-        trackPath.moveTo(pt.dx, pt.dy);
-      } else {
-        trackPath.lineTo(pt.dx, pt.dy);
-      }
-    }
-    trackPath.close();
-    canvas.drawPath(trackPath, trackPaint);
-
-    // 2. Draw animated moving Ember arc
     final activePaint = Paint()
       ..color = activeColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
-    final activePath = Path();
-    const arcLength = pi * 0.75; // Length of the moving line
-    final currentT = progress * 2 * pi;
-    const arcSteps = 45;
-
-    for (int i = 0; i <= arcSteps; i++) {
-      final t = currentT - arcLength + (i / arcSteps) * arcLength;
-      final pt = _getLemniscatePoint(t, a, center);
-      if (i == 0) {
-        activePath.moveTo(pt.dx, pt.dy);
-      } else {
-        activePath.lineTo(pt.dx, pt.dy);
-      }
-    }
-
-    canvas.drawPath(activePath, activePaint);
+    final startAngle = progress * 2 * pi - pi / 2;
+    const sweepAngle = pi * 0.65;
+    canvas.drawArc(rect, startAngle, sweepAngle, false, activePaint);
   }
 
   @override
-  bool shouldRepaint(covariant _InfinityLemniscatePainter oldDelegate) {
-    return oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _MinimalRingPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.activeColor != activeColor ||
+        oldDelegate.trackColor != trackColor;
   }
 }

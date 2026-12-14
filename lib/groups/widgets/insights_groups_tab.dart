@@ -183,6 +183,14 @@ class _InsightsGroupsTabState extends ConsumerState<InsightsGroupsTab> {
           group: activeGroup,
           ranked: ranked,
           isLoading: membersAsync.isLoading && !membersAsync.hasValue,
+          hasError: membersAsync.hasError && !membersAsync.hasValue,
+          onRetry: () {
+            if (_liveSyncEnabled) {
+              ref.invalidate(activeGroupLiveMembersProvider(activeGroup.gid));
+            } else {
+              ref.invalidate(insightsGroupSnapshotProvider(activeGroup.gid));
+            }
+          },
           currentUid: profile.uid,
           now: now,
           topSeconds: topSeconds,
@@ -520,6 +528,8 @@ class _InsightsGroupsTabState extends ConsumerState<InsightsGroupsTab> {
     required StudyGroup group,
     required List<LiveMemberState> ranked,
     required bool isLoading,
+    required bool hasError,
+    required VoidCallback onRetry,
     required String currentUid,
     required DateTime now,
     required int topSeconds,
@@ -573,6 +583,40 @@ class _InsightsGroupsTabState extends ConsumerState<InsightsGroupsTab> {
           const SizedBox(height: 16),
           if (isLoading)
             const GroupsLoadingSkeleton(count: 4)
+          else if (hasError)
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: colors.recessed,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.surfaceBorder),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Could not load standings. Check your connection and try again.',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: colors.textMuted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton(
+                    onPressed: onRetry,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.primary,
+                      side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
+                    ),
+                    child: Text(
+                      'Retry',
+                      style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            )
           else if (ranked.isEmpty)
             Container(
               padding: const EdgeInsets.all(20),
